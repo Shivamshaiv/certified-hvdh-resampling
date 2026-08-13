@@ -2,13 +2,21 @@
   "schema_version": 1,
   "claim": "Unconditional integer multiplication in O(n log n) bit operations",
   "target_profile": "paper-baseline",
-  "statuses": ["complete", "implemented", "partial", "pending"],
+  "statuses": [
+    "complete",
+    "implemented",
+    "partial",
+    "pending"
+  ],
   "obligations": [
     {
       "id": "CORE-01",
       "title": "Self-contained fixed-width-limb bigint",
       "paper": "implementation foundation",
-      "code": ["include/pnm/big_uint.hpp", "src/big_uint.cpp"],
+      "code": [
+        "include/pnm/big_uint.hpp",
+        "src/big_uint.cpp"
+      ],
       "correctness": "implemented",
       "complexity": "partial",
       "blocker": false,
@@ -18,7 +26,9 @@
       "id": "S2-L1",
       "title": "Lemma 2.1 addition/subtraction and rounding",
       "paper": "Lemma 2.1",
-      "code": ["src/fixed_complex.cpp"],
+      "code": [
+        "src/fixed_complex.cpp"
+      ],
       "correctness": "implemented",
       "complexity": "implemented",
       "blocker": true,
@@ -28,7 +38,9 @@
       "id": "S2-L2",
       "title": "Lemma 2.2 scaling and projection",
       "paper": "Lemma 2.2",
-      "code": ["src/fixed_complex.cpp"],
+      "code": [
+        "src/fixed_complex.cpp"
+      ],
       "correctness": "implemented",
       "complexity": "pending",
       "blocker": true,
@@ -38,7 +50,9 @@
       "id": "S2-L4",
       "title": "Lemma 2.4 multiplication in C",
       "paper": "Lemma 2.4",
-      "code": ["src/fixed_complex.cpp"],
+      "code": [
+        "src/fixed_complex.cpp"
+      ],
       "correctness": "implemented",
       "complexity": "partial",
       "blocker": true,
@@ -48,11 +62,14 @@
       "id": "S2-L5",
       "title": "Lemma 2.5 synthetic-ring Kronecker multiplication",
       "paper": "Lemma 2.5",
-      "code": ["include/pnm/synthetic_ring.hpp", "src/synthetic_ring.cpp"],
+      "code": [
+        "include/pnm/synthetic_ring.hpp",
+        "src/synthetic_ring.cpp"
+      ],
       "correctness": "implemented",
       "complexity": "partial",
       "blocker": true,
-      "note": "Four backend products and 3rp operand certificate implemented; written O(rp) audit pending."
+      "note": "A four-product backend budget and the 3rp operand certificate are implemented; the structural O(rp) audit is written, with absolute bit constants pending."
     },
     {
       "id": "S2-EXP",
@@ -65,14 +82,56 @@
       "note": "Needed for chirps and Gaussian weights."
     },
     {
-      "id": "S3-NUSS",
-      "title": "Synthetic FFT and Nussbaumer transforms",
-      "paper": "Propositions 3.3--3.5",
+      "id": "S3-L32",
+      "title": "One-dimensional synthetic FFT over R",
+      "paper": "Lemma 3.2",
+      "code": [
+        "include/pnm/synthetic_fft.hpp",
+        "src/synthetic_fft.cpp",
+        "docs/obligations/LEMMA_3_2.md"
+      ],
+      "correctness": "implemented",
+      "complexity": "partial",
+      "blocker": true,
+      "note": "Both exponent signs, exact radix-two event counts, and the log2(t) ULP certificate are implemented; absolute multitape bit constants remain."
+    },
+    {
+      "id": "S3-P33",
+      "title": "Multidimensional synthetic FFT and charged tensor layouts",
+      "paper": "Proposition 3.3",
+      "code": [
+        "include/pnm/synthetic_tensor.hpp",
+        "src/synthetic_tensor.cpp",
+        "docs/obligations/PROPOSITION_3_3.md"
+      ],
+      "correctness": "implemented",
+      "complexity": "partial",
+      "blocker": true,
+      "note": "Tensor-product correctness, log2(N) error, and exact RAM-level gather/scatter counts are implemented; fast multitape transposition/refinement remains."
+    },
+    {
+      "id": "S3-P34",
+      "title": "Normalized convolution over the synthetic ring",
+      "paper": "Proposition 3.4",
+      "code": [
+        "include/pnm/synthetic_convolution.hpp",
+        "src/synthetic_convolution.cpp",
+        "docs/obligations/PROPOSITION_3_4.md"
+      ],
+      "correctness": "implemented",
+      "complexity": "partial",
+      "blocker": true,
+      "note": "Full four-stage convolution path, 4T/r product budget, 3rp operand cap, and generated error certificate are implemented; layout and fast-scaling constants remain."
+    },
+    {
+      "id": "S3-P35",
+      "title": "Transfer synthetic-ring convolution to complex convolution",
+      "paper": "Proposition 3.5",
       "code": [],
       "correctness": "pending",
       "complexity": "pending",
       "blocker": true,
-      "note": "Must include charged tensor transpositions."
+      "note": "Requires the C-to-R isomorphism, certified powers of exp(pi i/r), and charged pre/post twisting."
     },
     {
       "id": "S3-BLUE",
@@ -98,7 +157,9 @@
       "id": "S5-PARAM",
       "title": "Exact baseline parameter selection",
       "paper": "Section 5.1",
-      "code": ["src/paper_constants.cpp"],
+      "code": [
+        "src/paper_constants.cpp"
+      ],
       "correctness": "partial",
       "complexity": "pending",
       "blocker": true,
@@ -128,7 +189,9 @@
       "id": "S5-REC",
       "title": "Concrete recurrence and induction",
       "paper": "Corollary 5.5 and Theorem 1.1",
-      "code": ["src/paper_constants.cpp"],
+      "code": [
+        "src/paper_constants.cpp"
+      ],
       "correctness": "partial",
       "complexity": "pending",
       "blocker": true,

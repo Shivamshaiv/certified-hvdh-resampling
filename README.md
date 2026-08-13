@@ -13,13 +13,18 @@ principle effectively computable, but it deliberately does not optimize or fully
 spell out those constants.  This project turns that existence statement into an
 executable, auditable artifact.
 
-> **Current status: Milestone 0, not a complete HvdH multiplier.**
+> **Current status: Milestone 0 foundation complete; early Milestone 1, not a
+> complete HvdH multiplier.**
 >
 > `pnm_mul` currently uses the repository's self-contained schoolbook backend.
-> The fixed-point foundation and the critical Kronecker-substitution primitive
-> from Lemma 2.5 are executable.  The Nussbaumer transforms, complex exponential
-> kernels, Gaussian resampling, prime selection, and final recursive dispatcher
-> remain open proof obligations.  See [`docs/STATUS.md`](docs/STATUS.md).
+> The fixed-point foundation, the critical Kronecker-substitution primitive
+> from Lemma 2.5, the one-dimensional synthetic FFT from Lemma 3.2, the
+> multidimensional tensor transform from Proposition 3.3, and the normalized
+> synthetic-ring convolution from Proposition 3.4 are executable.  The
+> complex-ring transfer and Bluestein layer, complex exponential kernels,
+> Gaussian resampling, prime selection, and the final recursive dispatcher
+> remain open proof obligations.  See
+> [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Why the conservative baseline first
 
@@ -55,6 +60,13 @@ execution modes later in the project:
 - A linear-layout Kronecker pack/unpack implementation of Lemma 2.5 for
   `C[y]/(y^r + 1)`, using at most four calls to a pluggable integer-multiplication
   backend and audited operand bound `3rp`.
+- The normalized one-dimensional synthetic FFT of Lemma 3.2, for both exponent
+  signs, with exact radix-two event counts and a `log2(t)` ULP error certificate.
+- Proposition 3.3's multidimensional tensor transform in explicit row-major
+  storage, with exact gather/scatter counts and a `log2(N)` ULP certificate.
+- Proposition 3.4's complete synthetic-ring convolution pipeline, with an
+  at-most-`4T/r` recursive-product budget, `3rp` operand certificates, and a
+  generated error bound implying the paper's published bound.
 - Exact verification of the paper's baseline threshold exponent and contraction
   fraction, without floating point in the proof decision.
 - Deterministic C++ tests, randomized Python-oracle tests, sanitizers, and source
@@ -80,7 +92,7 @@ Use decimal input and output:
 ./build/pnm_mul --decimal 12345678901234567890 98765432109876543210
 ```
 
-Print the executable constant and Section 2 certificates:
+Print the executable constant and Section 2--3 certificates:
 
 ```bash
 ./build/pnm_verify

@@ -13,6 +13,9 @@ add_library(pnm
     src/paper_constants.cpp
     src/signed_bigint.cpp
     src/synthetic_ring.cpp
+    src/synthetic_fft.cpp
+    src/synthetic_tensor.cpp
+    src/synthetic_convolution.cpp
 )
 add_library(pnm::pnm ALIAS pnm)
 

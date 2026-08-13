@@ -18,7 +18,7 @@ U0(y), U1(y), V0(y), V1(y)
    | linear-layout balanced packing at y = 2^(3p)
    v
 four signed integers of at most 3rp bits
-   | exactly/up to four backend multiplications
+   | at most four backend multiplications
    v
 balanced base-2^(3p) unpacking
    | negacyclic reduction modulo y^r + 1
@@ -33,7 +33,7 @@ magnitude and propagates a one-bit balanced-radix carry.  This structure is chos
 specifically so that the nonmultiplicative work can be bounded by `O(rp)` rather
 than accidentally becoming quadratic.
 
-## Future transform layer
+## Transform data-layout discipline
 
 The transform code will operate on explicit tensor descriptors:
 
@@ -45,3 +45,31 @@ A view may describe a permutation, but an operation that requires physically
 contiguous slices must invoke a charged transposition/rearrangement primitive.
 This prevents a C++ random-access implementation from hiding data-motion costs
 that matter in the multitape-Turing proof.
+
+## Synthetic transform layer
+
+`SyntheticRingElement` is the coefficient container for
+`R = C[y]/(y^r+1)`.  `synthetic_fft_normalized` now implements Lemma 3.2's
+one-dimensional normalized transform using only Lemma 2.1 butterflies and exact
+signed coefficient rotations.  Its trace exposes exact counts for every
+asymptotically relevant event.
+
+`SyntheticTensor` stores a `(d-1)`-dimensional tensor in explicit row-major
+layout, and `synthetic_tensor_fft_normalized` applies the one-dimensional kernel
+along every axis.  The trace charges every RAM-level gather and scatter.  The
+remaining layout obligation is to replace or refine those indexed accesses by the
+paper's sequential fast matrix transpositions in the multitape model; no
+random-access layout step will be treated as free in the final claim.
+
+## Synthetic convolution layer
+
+`synthetic_tensor_convolution_normalized` realizes Proposition 3.4 as five
+auditable phases: two forward tensor transforms, pointwise Lemma 2.5 products, an
+adjoint-sign tensor transform, and Lemma 2.2 scaling/projection.  Each phase owns
+its own counters.  The pointwise trace distinguishes the logical `4T/r` product
+budget from actual backend calls, which may be lower when a packed operand is
+zero.
+
+This is the first module that exposes the eventual recursive multiplication
+boundary in its Section 3 context.  It does not yet close the theorem because the
+multitape transpose and fast scaling obligations remain open.

@@ -19,6 +19,15 @@ struct CostCounters {
     std::uint64_t fixed_point_rounds = 0;
 
     void reset() noexcept { *this = {}; }
+    CostCounters& operator+=(const CostCounters& other) noexcept {
+        multiplication_calls += other.multiplication_calls;
+        limb_multiplications += other.limb_multiplications;
+        limb_additions += other.limb_additions;
+        limb_reads_or_writes += other.limb_reads_or_writes;
+        recursive_calls += other.recursive_calls;
+        fixed_point_rounds += other.fixed_point_rounds;
+        return *this;
+    }
     [[nodiscard]] std::string summary() const;
 };
 

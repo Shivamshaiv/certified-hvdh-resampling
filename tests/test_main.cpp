@@ -3,7 +3,10 @@
 #include "pnm/multiplier.hpp"
 #include "pnm/paper_constants.hpp"
 #include "pnm/signed_bigint.hpp"
+#include "pnm/synthetic_convolution.hpp"
+#include "pnm/synthetic_fft.hpp"
 #include "pnm/synthetic_ring.hpp"
+#include "pnm/synthetic_tensor.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -349,6 +352,649 @@ void test_synthetic_ring_kronecker() {
     }
 }
 
+
+
+struct SmallComplex {
+    std::int64_t real = 0;
+    std::int64_t imag = 0;
+};
+
+std::vector<std::vector<SmallComplex>> direct_synthetic_transform_numerators(
+    const std::vector<pnm::SyntheticRingElement>& input,
+    bool inverse) {
+    const std::size_t t = input.size();
+    const std::size_t r = input.front().dimension();
+    const std::size_t two_r = 2U * r;
+    const std::size_t step = two_r / t;
+    std::vector<std::vector<SmallComplex>> output(
+        t, std::vector<SmallComplex>(r));
+
+    for (std::size_t j = 0U; j < t; ++j) {
+        for (std::size_t k = 0U; k < t; ++k) {
+            const std::size_t positive = (step * j * k) % two_r;
+            const std::size_t exponent =
+                inverse || positive == 0U ? positive : two_r - positive;
+            for (std::size_t source = 0U; source < r; ++source) {
+                std::size_t target = (source + exponent) % two_r;
+                std::int64_t sign = 1;
+                if (target >= r) {
+                    target -= r;
+                    sign = -1;
+                }
+                output[j][target].real += sign * std::stoll(
+                    input[k].coefficient(source).real_scaled().to_decimal());
+                output[j][target].imag += sign * std::stoll(
+                    input[k].coefficient(source).imag_scaled().to_decimal());
+            }
+        }
+    }
+    return output;
+}
+
+void check_synthetic_transform_error(
+    const std::vector<pnm::SyntheticRingElement>& input,
+    const std::vector<pnm::SyntheticRingElement>& actual,
+    bool inverse) {
+    const auto exact_numerators = direct_synthetic_transform_numerators(input, inverse);
+    const std::int64_t t = static_cast<std::int64_t>(input.size());
+    const std::int64_t stages = static_cast<std::int64_t>(std::countr_zero(input.size()));
+    const std::int64_t bound_numerator = stages * t;
+    const std::int64_t bound_squared = bound_numerator * bound_numerator;
+
+    for (std::size_t j = 0U; j < input.size(); ++j) {
+        for (std::size_t coefficient = 0U; coefficient < input.front().dimension();
+             ++coefficient) {
+            const auto actual_real =
+                std::stoll(actual[j].coefficient(coefficient).real_scaled().to_decimal());
+            const auto actual_imag =
+                std::stoll(actual[j].coefficient(coefficient).imag_scaled().to_decimal());
+            const std::int64_t real_error =
+                actual_real * t - exact_numerators[j][coefficient].real;
+            const std::int64_t imag_error =
+                actual_imag * t - exact_numerators[j][coefficient].imag;
+            PNM_CHECK(real_error * real_error + imag_error * imag_error <= bound_squared);
+        }
+    }
+}
+
+void test_synthetic_fft_lemma_3_2() {
+    pnm::SchoolbookBackend backend;
+    std::mt19937_64 rng(0x53594e5448464654ULL);
+    std::uniform_int_distribution<std::int64_t> distribution(-64, 64);
+
+    for (const std::size_t r : {4U, 8U}) {
+        for (std::size_t t = 1U; t <= 2U * r; t *= 2U) {
+            for (const bool inverse : {false, true}) {
+                std::vector<pnm::SyntheticRingElement> input;
+                input.reserve(t);
+                for (std::size_t vector_index = 0U; vector_index < t; ++vector_index) {
+                    std::vector<std::pair<std::int64_t, std::int64_t>> coefficients;
+                    coefficients.reserve(r);
+                    for (std::size_t coefficient = 0U; coefficient < r; ++coefficient) {
+                        coefficients.emplace_back(distribution(rng), distribution(rng));
+                    }
+                    input.push_back(make_synthetic_element(10U, coefficients));
+                }
+
+                pnm::CostCounters counters;
+                pnm::SyntheticFftTrace trace;
+                const auto actual =
+                    pnm::synthetic_fft_normalized(input, inverse, &counters, &trace);
+                check_synthetic_transform_error(input, actual, inverse);
+
+                const std::size_t stages = static_cast<std::size_t>(std::countr_zero(t));
+                PNM_CHECK(trace.stages == stages);
+                PNM_CHECK(trace.butterflies == (t / 2U) * stages);
+                PNM_CHECK(trace.ring_half_operations == t * stages);
+                PNM_CHECK(trace.coordinate_half_rounds == t * r * stages);
+                PNM_CHECK(trace.twiddle_rotations == (t / 2U) * stages);
+                PNM_CHECK(trace.twiddle_coefficient_moves ==
+                          (t * r / 2U) * stages);
+                PNM_CHECK(trace.interleave_ring_moves == t * stages);
+                PNM_CHECK_EQ(trace.error_bound.units,
+                             pnm::BigUInt(static_cast<std::uint64_t>(stages)));
+                PNM_CHECK(counters.multiplication_calls == 0U);
+                PNM_CHECK(counters.fixed_point_rounds == t * stages * r);
+                for (const auto& ring_value : actual) {
+                    for (const auto& coefficient : ring_value.coefficients()) {
+                        PNM_CHECK(coefficient.is_in_closed_unit_disk(backend));
+                    }
+                }
+            }
+        }
+    }
+}
+
+void test_synthetic_fft_rejects_invalid_shapes() {
+    auto expect_invalid_argument = [](auto&& operation) {
+        bool rejected = false;
+        try {
+            operation();
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        PNM_CHECK(rejected);
+    };
+
+    expect_invalid_argument([] {
+        const std::vector<pnm::SyntheticRingElement> empty;
+        (void)pnm::synthetic_fft_normalized(empty);
+    });
+
+    const auto ring4 = make_synthetic_element(
+        8U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> length_three = {ring4, ring4, ring4};
+        (void)pnm::synthetic_fft_normalized(length_three);
+    });
+
+    const auto ring2 = make_synthetic_element(8U, {{1, 0}, {0, 1}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> too_long(8U, ring2);
+        (void)pnm::synthetic_fft_normalized(too_long);
+    });
+
+    const auto ring8 = make_synthetic_element(
+        8U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> mismatched = {ring4, ring8};
+        (void)pnm::synthetic_fft_normalized(mismatched);
+    });
+
+    const auto ring4_other_precision = make_synthetic_element(
+        9U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> mismatched = {
+            ring4, ring4_other_precision};
+        (void)pnm::synthetic_fft_normalized(mismatched);
+    });
+
+    const auto ring3 = make_synthetic_element(8U, {{1, 0}, {0, 1}, {-1, 0}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> invalid_ring_dimension = {ring3, ring3};
+        (void)pnm::synthetic_fft_normalized(invalid_ring_dimension);
+    });
+}
+
+std::vector<std::size_t> decode_row_major_index(
+    std::size_t flat_index,
+    const std::vector<std::size_t>& shape) {
+    std::vector<std::size_t> coordinates(shape.size(), 0U);
+    for (std::size_t axis = shape.size(); axis-- > 0U;) {
+        coordinates[axis] = flat_index % shape[axis];
+        flat_index /= shape[axis];
+    }
+    PNM_CHECK(flat_index == 0U);
+    return coordinates;
+}
+
+std::vector<std::vector<SmallComplex>> direct_synthetic_tensor_transform_numerators(
+    const pnm::SyntheticTensor& input,
+    bool inverse) {
+    const std::size_t total = input.size();
+    const std::size_t r = input.ring_dimension();
+    const std::size_t two_r = 2U * r;
+    std::vector<std::vector<SmallComplex>> output(
+        total, std::vector<SmallComplex>(r));
+
+    std::vector<std::vector<std::size_t>> coordinates;
+    coordinates.reserve(total);
+    for (std::size_t index = 0U; index < total; ++index) {
+        coordinates.push_back(decode_row_major_index(index, input.shape()));
+    }
+
+    for (std::size_t output_index = 0U; output_index < total; ++output_index) {
+        for (std::size_t input_index = 0U; input_index < total; ++input_index) {
+            std::size_t positive_exponent = 0U;
+            for (std::size_t axis = 0U; axis < input.rank(); ++axis) {
+                const std::size_t step = two_r / input.shape()[axis];
+                const std::size_t term =
+                    (step * coordinates[output_index][axis] *
+                     coordinates[input_index][axis]) %
+                    two_r;
+                positive_exponent = (positive_exponent + term) % two_r;
+            }
+            const std::size_t exponent =
+                (inverse || positive_exponent == 0U)
+                    ? positive_exponent
+                    : two_r - positive_exponent;
+
+            for (std::size_t source = 0U; source < r; ++source) {
+                std::size_t target = (source + exponent) % two_r;
+                std::int64_t sign = 1;
+                if (target >= r) {
+                    target -= r;
+                    sign = -1;
+                }
+                output[output_index][target].real +=
+                    sign * std::stoll(input.value(input_index)
+                                           .coefficient(source)
+                                           .real_scaled()
+                                           .to_decimal());
+                output[output_index][target].imag +=
+                    sign * std::stoll(input.value(input_index)
+                                           .coefficient(source)
+                                           .imag_scaled()
+                                           .to_decimal());
+            }
+        }
+    }
+    return output;
+}
+
+void check_synthetic_tensor_transform_error(const pnm::SyntheticTensor& input,
+                                            const pnm::SyntheticTensor& actual,
+                                            bool inverse) {
+    const auto exact_numerators =
+        direct_synthetic_tensor_transform_numerators(input, inverse);
+    const std::int64_t total = static_cast<std::int64_t>(input.size());
+    std::int64_t axis_log_sum = 0;
+    for (const std::size_t extent : input.shape()) {
+        axis_log_sum += static_cast<std::int64_t>(std::countr_zero(extent));
+    }
+    const std::int64_t bound_numerator = total * axis_log_sum;
+    const std::int64_t bound_squared = bound_numerator * bound_numerator;
+
+    PNM_CHECK_EQ(actual.shape(), input.shape());
+    for (std::size_t point = 0U; point < input.size(); ++point) {
+        for (std::size_t coefficient = 0U; coefficient < input.ring_dimension();
+             ++coefficient) {
+            const auto actual_real = std::stoll(
+                actual.value(point).coefficient(coefficient).real_scaled().to_decimal());
+            const auto actual_imag = std::stoll(
+                actual.value(point).coefficient(coefficient).imag_scaled().to_decimal());
+            const std::int64_t real_error =
+                actual_real * total - exact_numerators[point][coefficient].real;
+            const std::int64_t imag_error =
+                actual_imag * total - exact_numerators[point][coefficient].imag;
+            PNM_CHECK(real_error * real_error + imag_error * imag_error <= bound_squared);
+        }
+    }
+}
+
+void test_synthetic_tensor_fft_proposition_3_3() {
+    constexpr std::size_t precision = 10U;
+    constexpr std::size_t r = 4U;
+    pnm::SchoolbookBackend backend;
+    std::mt19937_64 rng(0x50524f50335f3346ULL);
+    std::uniform_int_distribution<std::int64_t> distribution(-24, 24);
+
+    const std::vector<std::vector<std::size_t>> shapes = {
+        {2U, 2U}, {2U, 4U}, {4U, 2U}, {2U, 2U, 2U}};
+    for (const auto& shape : shapes) {
+        std::size_t total = 1U;
+        std::size_t axis_log_sum = 0U;
+        std::size_t expected_axis_calls = 0U;
+        for (const std::size_t extent : shape) {
+            total *= extent;
+            axis_log_sum += static_cast<std::size_t>(std::countr_zero(extent));
+        }
+        for (const std::size_t extent : shape) {
+            expected_axis_calls += total / extent;
+        }
+
+        for (const bool inverse : {false, true}) {
+            for (int iteration = 0; iteration < 50; ++iteration) {
+                std::vector<pnm::SyntheticRingElement> values;
+                values.reserve(total);
+                for (std::size_t point = 0U; point < total; ++point) {
+                    std::vector<std::pair<std::int64_t, std::int64_t>> coefficients;
+                    coefficients.reserve(r);
+                    for (std::size_t coefficient = 0U; coefficient < r; ++coefficient) {
+                        coefficients.emplace_back(distribution(rng), distribution(rng));
+                    }
+                    values.push_back(make_synthetic_element(precision, coefficients));
+                }
+                const pnm::SyntheticTensor input(shape, std::move(values));
+
+                pnm::CostCounters counters;
+                pnm::SyntheticTensorFftTrace trace;
+                const auto actual =
+                    pnm::synthetic_tensor_fft_normalized(input, inverse, &counters, &trace);
+                check_synthetic_tensor_transform_error(input, actual, inverse);
+
+                PNM_CHECK(trace.axes == shape.size());
+                PNM_CHECK(trace.total_points == total);
+                PNM_CHECK(trace.ring_dimension == r);
+                PNM_CHECK(trace.precision == precision);
+                PNM_CHECK(trace.axis_log_sum == axis_log_sum);
+                PNM_CHECK(trace.axis_transform_calls == expected_axis_calls);
+                PNM_CHECK(trace.input_ring_copies == total);
+                PNM_CHECK(trace.gather_ring_copies == total * shape.size());
+                PNM_CHECK(trace.scatter_ring_moves == total * shape.size());
+                PNM_CHECK(trace.butterflies == (total / 2U) * axis_log_sum);
+                PNM_CHECK(trace.ring_half_operations == total * axis_log_sum);
+                PNM_CHECK(trace.coordinate_half_rounds == total * r * axis_log_sum);
+                PNM_CHECK(trace.twiddle_rotations == (total / 2U) * axis_log_sum);
+                PNM_CHECK(trace.twiddle_coefficient_moves ==
+                          (total * r / 2U) * axis_log_sum);
+                PNM_CHECK(trace.interleave_ring_moves == total * axis_log_sum);
+                PNM_CHECK_EQ(trace.error_bound.units,
+                             pnm::BigUInt(static_cast<std::uint64_t>(axis_log_sum)));
+                PNM_CHECK(counters.multiplication_calls == 0U);
+                PNM_CHECK(counters.fixed_point_rounds == total * r * axis_log_sum);
+
+                for (const auto& ring_value : actual.values()) {
+                    for (const auto& coefficient : ring_value.coefficients()) {
+                        PNM_CHECK(coefficient.is_in_closed_unit_disk(backend));
+                    }
+                }
+            }
+        }
+    }
+}
+
+void test_synthetic_tensor_rejects_invalid_shapes() {
+    auto expect_invalid_argument = [](auto&& operation) {
+        bool rejected = false;
+        try {
+            operation();
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        PNM_CHECK(rejected);
+    };
+
+    expect_invalid_argument([] {
+        const std::vector<std::size_t> shape;
+        const std::vector<pnm::SyntheticRingElement> values;
+        (void)pnm::SyntheticTensor(shape, values);
+    });
+
+    const auto ring4 = make_synthetic_element(
+        8U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> values = {ring4};
+        (void)pnm::SyntheticTensor({2U}, values);
+    });
+
+    const auto ring8 = make_synthetic_element(
+        8U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> values = {ring4, ring8};
+        (void)pnm::SyntheticTensor({2U}, values);
+    });
+
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> values = {ring4};
+        const pnm::SyntheticTensor tensor({1U}, values);
+        (void)pnm::synthetic_tensor_fft_normalized(tensor);
+    });
+
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> values(3U, ring4);
+        const pnm::SyntheticTensor tensor({3U}, values);
+        (void)pnm::synthetic_tensor_fft_normalized(tensor);
+    });
+
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> values(16U, ring4);
+        const pnm::SyntheticTensor tensor({16U}, values);
+        (void)pnm::synthetic_tensor_fft_normalized(tensor);
+    });
+}
+
+std::size_t encode_row_major_index(
+    const std::vector<std::size_t>& coordinates,
+    const std::vector<std::size_t>& shape) {
+    PNM_CHECK_EQ(coordinates.size(), shape.size());
+    std::size_t index = 0U;
+    for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
+        PNM_CHECK(coordinates[axis] < shape[axis]);
+        index = index * shape[axis] + coordinates[axis];
+    }
+    return index;
+}
+
+std::vector<std::vector<SmallComplex>> direct_synthetic_convolution_numerators(
+    const pnm::SyntheticTensor& lhs,
+    const pnm::SyntheticTensor& rhs) {
+    PNM_CHECK_EQ(lhs.shape(), rhs.shape());
+    const std::size_t total = lhs.size();
+    const std::size_t r = lhs.ring_dimension();
+    std::vector<std::vector<SmallComplex>> output(
+        total, std::vector<SmallComplex>(r));
+
+    std::vector<std::vector<std::size_t>> coordinates;
+    coordinates.reserve(total);
+    for (std::size_t index = 0U; index < total; ++index) {
+        coordinates.push_back(decode_row_major_index(index, lhs.shape()));
+    }
+
+    for (std::size_t output_index = 0U; output_index < total; ++output_index) {
+        for (std::size_t left_index = 0U; left_index < total; ++left_index) {
+            std::vector<std::size_t> right_coordinates(lhs.rank(), 0U);
+            for (std::size_t axis = 0U; axis < lhs.rank(); ++axis) {
+                right_coordinates[axis] =
+                    (coordinates[output_index][axis] + lhs.shape()[axis] -
+                     coordinates[left_index][axis]) %
+                    lhs.shape()[axis];
+            }
+            const std::size_t right_index =
+                encode_row_major_index(right_coordinates, lhs.shape());
+
+            for (std::size_t left_coefficient = 0U; left_coefficient < r;
+                 ++left_coefficient) {
+                const auto ar = std::stoll(lhs.value(left_index)
+                                               .coefficient(left_coefficient)
+                                               .real_scaled()
+                                               .to_decimal());
+                const auto ai = std::stoll(lhs.value(left_index)
+                                               .coefficient(left_coefficient)
+                                               .imag_scaled()
+                                               .to_decimal());
+                for (std::size_t right_coefficient = 0U; right_coefficient < r;
+                     ++right_coefficient) {
+                    const auto br = std::stoll(rhs.value(right_index)
+                                                   .coefficient(right_coefficient)
+                                                   .real_scaled()
+                                                   .to_decimal());
+                    const auto bi = std::stoll(rhs.value(right_index)
+                                                   .coefficient(right_coefficient)
+                                                   .imag_scaled()
+                                                   .to_decimal());
+                    std::size_t target = left_coefficient + right_coefficient;
+                    std::int64_t sign = 1;
+                    if (target >= r) {
+                        target -= r;
+                        sign = -1;
+                    }
+                    output[output_index][target].real += sign * (ar * br - ai * bi);
+                    output[output_index][target].imag += sign * (ar * bi + ai * br);
+                }
+            }
+        }
+    }
+    return output;
+}
+
+void check_synthetic_convolution_error(const pnm::SyntheticTensor& lhs,
+                                       const pnm::SyntheticTensor& rhs,
+                                       const pnm::SyntheticTensor& actual,
+                                       const pnm::SyntheticConvolutionTrace& trace) {
+    const auto exact_numerators = direct_synthetic_convolution_numerators(lhs, rhs);
+    const std::int64_t precision_scale =
+        std::int64_t{1} << static_cast<unsigned>(lhs.precision());
+    const std::int64_t denominator =
+        precision_scale * static_cast<std::int64_t>(trace.total_transform_size);
+    const std::int64_t error_units = std::stoll(trace.output_error.units.to_decimal());
+    const std::int64_t bound_numerator = error_units * denominator;
+    const std::int64_t bound_squared = bound_numerator * bound_numerator;
+
+    for (std::size_t point = 0U; point < lhs.size(); ++point) {
+        for (std::size_t coefficient = 0U; coefficient < lhs.ring_dimension();
+             ++coefficient) {
+            const auto actual_real = std::stoll(
+                actual.value(point).coefficient(coefficient).real_scaled().to_decimal());
+            const auto actual_imag = std::stoll(
+                actual.value(point).coefficient(coefficient).imag_scaled().to_decimal());
+            const std::int64_t real_error =
+                actual_real * denominator - exact_numerators[point][coefficient].real;
+            const std::int64_t imag_error =
+                actual_imag * denominator - exact_numerators[point][coefficient].imag;
+            PNM_CHECK(real_error * real_error + imag_error * imag_error <= bound_squared);
+        }
+    }
+}
+
+void test_synthetic_convolution_proposition_3_4() {
+    constexpr std::size_t precision = 10U;
+    constexpr std::size_t r = 4U;
+    pnm::SchoolbookBackend backend;
+    std::mt19937_64 rng(0x50524f50335f3443ULL);
+    std::uniform_int_distribution<std::int64_t> distribution(-220, 220);
+
+    for (const std::vector<std::size_t>& shape :
+         std::vector<std::vector<std::size_t>>{{2U, 2U}, {2U, 4U}}) {
+        std::size_t total = 1U;
+        std::size_t axis_log_sum = 0U;
+        for (const std::size_t extent : shape) {
+            total *= extent;
+            axis_log_sum += static_cast<std::size_t>(std::countr_zero(extent));
+        }
+        const std::size_t transform_size = total * r;
+        const std::size_t log2_transform =
+            static_cast<std::size_t>(std::countr_zero(transform_size));
+        const std::size_t expected_output_error =
+            6U * total * axis_log_sum + 4U * total + 3U;
+        const std::size_t expected_paper_error =
+            3U * transform_size * log2_transform + 2U * transform_size + 3U;
+
+        for (int iteration = 0; iteration < 40; ++iteration) {
+            std::vector<pnm::SyntheticRingElement> left_values;
+            std::vector<pnm::SyntheticRingElement> right_values;
+            left_values.reserve(total);
+            right_values.reserve(total);
+            for (std::size_t point = 0U; point < total; ++point) {
+                std::vector<std::pair<std::int64_t, std::int64_t>> left_coefficients;
+                std::vector<std::pair<std::int64_t, std::int64_t>> right_coefficients;
+                left_coefficients.reserve(r);
+                right_coefficients.reserve(r);
+                for (std::size_t coefficient = 0U; coefficient < r; ++coefficient) {
+                    left_coefficients.emplace_back(distribution(rng), distribution(rng));
+                    right_coefficients.emplace_back(distribution(rng), distribution(rng));
+                }
+                left_values.push_back(
+                    make_synthetic_element(precision, left_coefficients));
+                right_values.push_back(
+                    make_synthetic_element(precision, right_coefficients));
+            }
+            const pnm::SyntheticTensor lhs(shape, std::move(left_values));
+            const pnm::SyntheticTensor rhs(shape, std::move(right_values));
+
+            pnm::CostCounters counters;
+            pnm::SyntheticConvolutionTrace trace;
+            const auto actual = pnm::synthetic_tensor_convolution_normalized(
+                lhs, rhs, backend, &counters, &trace);
+            check_synthetic_convolution_error(lhs, rhs, actual, trace);
+
+            PNM_CHECK(trace.tensor_points == total);
+            PNM_CHECK(trace.ring_dimension == r);
+            PNM_CHECK(trace.total_transform_size == transform_size);
+            PNM_CHECK(trace.precision == precision);
+            PNM_CHECK(trace.axis_log_sum == axis_log_sum);
+            PNM_CHECK(trace.normalization_scale == total);
+            PNM_CHECK(trace.pointwise_ring_products == total);
+            PNM_CHECK(trace.pointwise_backend_product_budget == 4U * total);
+            PNM_CHECK(trace.pointwise_backend_products <= 4U * total);
+            PNM_CHECK(trace.pointwise_backend_budget_holds);
+            PNM_CHECK(trace.maximum_packed_operand_bits <= 3U * r * precision);
+            PNM_CHECK(trace.all_kronecker_operand_bounds_hold);
+            PNM_CHECK(trace.scaled_complex_coordinates == total * r);
+            PNM_CHECK_EQ(trace.pointwise_error.units,
+                         pnm::BigUInt(static_cast<std::uint64_t>(2U * axis_log_sum + 2U)));
+            PNM_CHECK_EQ(trace.inverse_error.units,
+                         pnm::BigUInt(static_cast<std::uint64_t>(3U * axis_log_sum + 2U)));
+            PNM_CHECK_EQ(trace.output_error.units,
+                         pnm::BigUInt(static_cast<std::uint64_t>(expected_output_error)));
+            PNM_CHECK(trace.output_error.strict);
+            PNM_CHECK_EQ(trace.paper_error_bound,
+                         pnm::BigUInt(static_cast<std::uint64_t>(expected_paper_error)));
+            PNM_CHECK(trace.output_bound_implies_paper_bound);
+            PNM_CHECK(trace.pointwise_counters.multiplication_calls <= 4U * total);
+
+            pnm::CostCounters phase_total;
+            phase_total += trace.lhs_forward_counters;
+            phase_total += trace.rhs_forward_counters;
+            phase_total += trace.pointwise_counters;
+            phase_total += trace.inverse_counters;
+            phase_total += trace.scaling_counters;
+            PNM_CHECK(phase_total.multiplication_calls == counters.multiplication_calls);
+            PNM_CHECK(phase_total.fixed_point_rounds == counters.fixed_point_rounds);
+
+            for (const auto& ring_value : actual.values()) {
+                for (const auto& coefficient : ring_value.coefficients()) {
+                    PNM_CHECK(coefficient.is_in_closed_unit_disk(backend));
+                }
+            }
+        }
+    }
+
+    const auto zero_ring = make_synthetic_element(
+        precision, {{0, 0}, {0, 0}, {0, 0}, {0, 0}});
+    const std::vector<pnm::SyntheticRingElement> zero_values(4U, zero_ring);
+    const pnm::SyntheticTensor zero_tensor({2U, 2U}, zero_values);
+    pnm::SyntheticConvolutionTrace zero_trace;
+    const auto zero_output = pnm::synthetic_tensor_convolution_normalized(
+        zero_tensor, zero_tensor, backend, nullptr, &zero_trace);
+    PNM_CHECK(zero_trace.pointwise_backend_product_budget == 16U);
+    PNM_CHECK(zero_trace.pointwise_backend_products == 0U);
+    PNM_CHECK(zero_trace.pointwise_backend_budget_holds);
+    for (const auto& ring_value : zero_output.values()) {
+        for (const auto& coefficient : ring_value.coefficients()) {
+            PNM_CHECK(coefficient.real_scaled().is_zero());
+            PNM_CHECK(coefficient.imag_scaled().is_zero());
+        }
+    }
+}
+
+void test_synthetic_convolution_rejects_invalid_inputs() {
+    auto expect_invalid_argument = [](auto&& operation) {
+        bool rejected = false;
+        try {
+            operation();
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        PNM_CHECK(rejected);
+    };
+
+    pnm::SchoolbookBackend backend;
+    const auto ring4 = make_synthetic_element(
+        8U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}});
+    const auto ring4_p9 = make_synthetic_element(
+        9U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}});
+    const auto ring8 = make_synthetic_element(
+        8U, {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}});
+
+    expect_invalid_argument([&] {
+        const pnm::SyntheticTensor lhs({2U}, {ring4, ring4});
+        const pnm::SyntheticTensor rhs({2U, 2U}, {ring4, ring4, ring4, ring4});
+        (void)pnm::synthetic_tensor_convolution_normalized(lhs, rhs, backend);
+    });
+
+    expect_invalid_argument([&] {
+        const pnm::SyntheticTensor lhs({2U}, {ring4, ring4});
+        const pnm::SyntheticTensor rhs({2U}, {ring4_p9, ring4_p9});
+        (void)pnm::synthetic_tensor_convolution_normalized(lhs, rhs, backend);
+    });
+
+    expect_invalid_argument([&] {
+        const pnm::SyntheticTensor lhs({2U}, {ring4, ring4});
+        const pnm::SyntheticTensor rhs({2U}, {ring8, ring8});
+        (void)pnm::synthetic_tensor_convolution_normalized(lhs, rhs, backend);
+    });
+
+    const auto ring4_p2 = make_synthetic_element(
+        2U, {{0, 0}, {0, 0}, {0, 0}, {0, 0}});
+    expect_invalid_argument([&] {
+        const std::vector<pnm::SyntheticRingElement> values(8U, ring4_p2);
+        const pnm::SyntheticTensor tensor({8U}, values);
+        (void)pnm::synthetic_tensor_convolution_normalized(
+            tensor, tensor, backend);
+    });
+}
+
 void test_paper_constant_certificate() {
     PNM_CHECK_EQ(pnm::PaperConstants::log2_base_case_threshold().to_decimal(),
                  "713739807325663489766475852620783120641");
@@ -374,6 +1020,15 @@ int main() {
         {"signed bigint", test_signed_bigint},
         {"fixed-complex Section 2 primitives", test_fixed_complex_section_2_primitives},
         {"synthetic-ring Kronecker multiplication", test_synthetic_ring_kronecker},
+        {"synthetic FFT Lemma 3.2", test_synthetic_fft_lemma_3_2},
+        {"synthetic FFT invalid shapes", test_synthetic_fft_rejects_invalid_shapes},
+        {"synthetic tensor FFT Proposition 3.3",
+         test_synthetic_tensor_fft_proposition_3_3},
+        {"synthetic tensor invalid shapes", test_synthetic_tensor_rejects_invalid_shapes},
+        {"synthetic convolution Proposition 3.4",
+         test_synthetic_convolution_proposition_3_4},
+        {"synthetic convolution invalid inputs",
+         test_synthetic_convolution_rejects_invalid_inputs},
         {"paper constant certificate", test_paper_constant_certificate},
     };
 

@@ -12,5 +12,5 @@ For HTTPS authentication, use the corresponding HTTPS remote instead.  Do not
 commit personal access tokens or credentials.
 
 Before the first public push, review the project name, license, authorship, and
-claim language.  In particular, retain the prominent statement that Milestone 0 is
-not yet a complete `O(n log n)` implementation.
+claim language.  In particular, retain the prominent statement that the current
+M0/M1 research milestone is not yet a complete `O(n log n)` implementation.

@@ -40,6 +40,10 @@ def main() -> int:
         for field in ("correctness", "complexity"):
             if item[field] not in allowed:
                 errors.append(f"{identifier}: invalid {field} status {item[field]!r}")
+        for relative_path in item.get("code", []):
+            path = ROOT / relative_path
+            if not path.is_file():
+                errors.append(f"{identifier}: missing referenced file {relative_path}")
         print(
             f"{identifier:<10} {item['correctness']:<12} {item['complexity']:<12} "
             f"{str(item['blocker']):<8} {item['title']}"
