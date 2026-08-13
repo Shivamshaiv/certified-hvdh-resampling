@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "claim": "Unconditional integer multiplication in O(n log n) bit operations",
+  "target_profile": "paper-baseline",
+  "statuses": ["complete", "implemented", "partial", "pending"],
+  "obligations": [
+    {
+      "id": "CORE-01",
+      "title": "Self-contained fixed-width-limb bigint",
+      "paper": "implementation foundation",
+      "code": ["include/pnm/big_uint.hpp", "src/big_uint.cpp"],
+      "correctness": "implemented",
+      "complexity": "partial",
+      "blocker": false,
+      "note": "Core operations tested; full per-operation cost lemmas remain to be written."
+    },
+    {
+      "id": "S2-L1",
+      "title": "Lemma 2.1 addition/subtraction and rounding",
+      "paper": "Lemma 2.1",
+      "code": ["src/fixed_complex.cpp"],
+      "correctness": "implemented",
+      "complexity": "implemented",
+      "blocker": true,
+      "note": "Componentwise round-toward-zero at fixed precision."
+    },
+    {
+      "id": "S2-L2",
+      "title": "Lemma 2.2 scaling and projection",
+      "paper": "Lemma 2.2",
+      "code": ["src/fixed_complex.cpp"],
+      "correctness": "implemented",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Reference sqrt/division are exact but not yet multiplication-time."
+    },
+    {
+      "id": "S2-L4",
+      "title": "Lemma 2.4 multiplication in C",
+      "paper": "Lemma 2.4",
+      "code": ["src/fixed_complex.cpp"],
+      "correctness": "implemented",
+      "complexity": "partial",
+      "blocker": true,
+      "note": "Correct backend-parametric rounding; final p^(1+delta) backend proof pending."
+    },
+    {
+      "id": "S2-L5",
+      "title": "Lemma 2.5 synthetic-ring Kronecker multiplication",
+      "paper": "Lemma 2.5",
+      "code": ["include/pnm/synthetic_ring.hpp", "src/synthetic_ring.cpp"],
+      "correctness": "implemented",
+      "complexity": "partial",
+      "blocker": true,
+      "note": "Four backend products and 3rp operand certificate implemented; written O(rp) audit pending."
+    },
+    {
+      "id": "S2-EXP",
+      "title": "Certified complex and real exponentials",
+      "paper": "Lemmas 2.12--2.14",
+      "code": [],
+      "correctness": "pending",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Needed for chirps and Gaussian weights."
+    },
+    {
+      "id": "S3-NUSS",
+      "title": "Synthetic FFT and Nussbaumer transforms",
+      "paper": "Propositions 3.3--3.5",
+      "code": [],
+      "correctness": "pending",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Must include charged tensor transpositions."
+    },
+    {
+      "id": "S3-BLUE",
+      "title": "Bluestein multidimensional DFT reduction",
+      "paper": "Theorem 3.1",
+      "code": [],
+      "correctness": "pending",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Target error < 8 T log2 T and cost < (4T/r)M(3rp)+..."
+    },
+    {
+      "id": "S4-GAUSS",
+      "title": "Gaussian resampling maps A and B",
+      "paper": "Theorem 4.1",
+      "code": [],
+      "correctness": "pending",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Includes stable inverse and explicit truncation/tail constants."
+    },
+    {
+      "id": "S5-PARAM",
+      "title": "Exact baseline parameter selection",
+      "paper": "Section 5.1",
+      "code": ["src/paper_constants.cpp"],
+      "correctness": "partial",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Global constants checked; per-input b,p,alpha,gamma,T,r,t_i and primes pending."
+    },
+    {
+      "id": "S5-PRIMES",
+      "title": "Prime interval search and finite threshold",
+      "paper": "Lemma 5.1",
+      "code": [],
+      "correctness": "pending",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Must instantiate sieve and prime-counting constants."
+    },
+    {
+      "id": "S5-CONV",
+      "title": "Coprime transform, convolution, and reconstruction",
+      "paper": "Propositions 5.2--5.4",
+      "code": [],
+      "correctness": "pending",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Includes final <1/4 error and exact nearest-integer recovery."
+    },
+    {
+      "id": "S5-REC",
+      "title": "Concrete recurrence and induction",
+      "paper": "Corollary 5.5 and Theorem 1.1",
+      "code": ["src/paper_constants.cpp"],
+      "correctness": "partial",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Contraction fraction checked; additive constant A not yet extracted."
+    },
+    {
+      "id": "E2E",
+      "title": "End-to-end recursive multiplier",
+      "paper": "Theorem 1.1",
+      "code": [],
+      "correctness": "pending",
+      "complexity": "pending",
+      "blocker": true,
+      "note": "Production CLI still selects the schoolbook base case."
+    }
+  ]
+}

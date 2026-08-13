@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "Please cite this software and the Harvey--van der Hoeven paper."
+title: "provable-nlogn-mul"
+type: software
+authors:
+  - family-names: Patel
+    given-names: Shivam
+license: MIT
+version: 0.1.0
+preferred-citation:
+  type: article
+  title: "Integer multiplication in time O(n log n)"
+  authors:
+    - family-names: Harvey
+      given-names: David
+    - family-names: van der Hoeven
+      given-names: Joris
+  journal: "Annals of Mathematics"
+  volume: 193
+  issue: 2
+  year: 2021
+  start: 563
+  end: 617
+  doi: "10.4007/annals.2021.193.2.4"
