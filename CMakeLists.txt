@@ -8,6 +8,7 @@ add_library(pnm
     src/big_uint.cpp
     src/cost_model.cpp
     src/error_bound.cpp
+    src/fast_arithmetic.cpp
     src/fixed_complex.cpp
     src/multiplier.cpp
     src/paper_constants.cpp

@@ -39,12 +39,16 @@
       "title": "Lemma 2.2 scaling and projection",
       "paper": "Lemma 2.2",
       "code": [
-        "src/fixed_complex.cpp"
+        "include/pnm/fast_arithmetic.hpp",
+        "src/fast_arithmetic.cpp",
+        "include/pnm/fixed_complex.hpp",
+        "src/fixed_complex.cpp",
+        "docs/obligations/LEMMA_2_2.md"
       ],
       "correctness": "implemented",
-      "complexity": "pending",
+      "complexity": "implemented",
       "blocker": true,
-      "note": "Reference sqrt/division are exact but not yet multiplication-time."
+      "note": "Backend-routed reciprocal Newton division and integer Newton square root emit exact quotient/remainder, floor-root, iteration, and correction certificates; conservative logarithmic-product bounds are documented."
     },
     {
       "id": "S2-L4",
@@ -105,9 +109,9 @@
         "docs/obligations/PROPOSITION_3_3.md"
       ],
       "correctness": "implemented",
-      "complexity": "partial",
+      "complexity": "implemented",
       "blocker": true,
-      "note": "Tensor-product correctness, log2(N) error, and exact RAM-level gather/scatter counts are implemented; fast multitape transposition/refinement remains."
+      "note": "Tensor-product correctness and log2(N) error are implemented; recursive stable transpositions use sequential scans and verify the exact N(3 log2 N + 2d) move bound. Absolute whole-program constants remain in the final recurrence obligation."
     },
     {
       "id": "S3-P34",
@@ -121,7 +125,7 @@
       "correctness": "implemented",
       "complexity": "partial",
       "blocker": true,
-      "note": "Full four-stage convolution path, 4T/r product budget, 3rp operand cap, and generated error certificate are implemented; layout and fast-scaling constants remain."
+      "note": "Full convolution, 4T/r product budget, 3rp operand cap, and generated error certificate are implemented. Its former fast-scaling and layout dependencies are now executable; consolidation into the final whole-program recurrence remains."
     },
     {
       "id": "S3-P35",

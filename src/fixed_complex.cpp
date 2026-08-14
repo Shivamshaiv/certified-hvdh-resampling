@@ -5,6 +5,19 @@
 #include <utility>
 
 namespace pnm {
+
+std::string ScaleProjectTrace::summary() const {
+    std::ostringstream out;
+    out << "projection=" << (projection_used ? "yes" : "no")
+        << ", output_disk=" << (output_in_unit_disk ? "PASS" : "FAIL");
+    if (projection_used) {
+        out << ", sqrt={" << radius_square_root.summary() << "}"
+            << ", real_div={" << real_division.summary() << "}"
+            << ", imag_div={" << imaginary_division.summary() << "}";
+    }
+    return out.str();
+}
+
 namespace {
 
 [[nodiscard]] BigUInt square_magnitude(const SignedBigInt& value,
@@ -77,7 +90,8 @@ FixedComplex FixedComplex::multiply_round(const FixedComplex& other,
 
 FixedComplex FixedComplex::scale_and_project(const BigUInt& c,
                                              const MultiplicationBackend& backend,
-                                             CostCounters* counters) const {
+                                             CostCounters* counters,
+                                             ScaleProjectTrace* trace) const {
     if (c.is_zero()) {
         throw std::invalid_argument("scaling factor must be positive");
     }
@@ -85,27 +99,50 @@ FixedComplex FixedComplex::scale_and_project(const BigUInt& c,
         throw std::invalid_argument("scaling factor exceeds 2^p");
     }
 
+    ScaleProjectTrace local;
     SignedBigInt x = multiply_by_unsigned(real_scaled_, c, backend, counters);
     SignedBigInt y = multiply_by_unsigned(imag_scaled_, c, backend, counters);
     FixedComplex scaled(precision_, x, y);
     if (scaled.is_in_closed_unit_disk(backend, counters)) {
+        local.output_in_unit_disk = true;
+        if (trace != nullptr) {
+            *trace = local;
+        }
         return scaled;
     }
 
+    local.projection_used = true;
     BigUInt norm_square = square_magnitude(x, backend, counters);
     norm_square += square_magnitude(y, backend, counters);
-    const BigUInt radius_ceiling = BigUInt::sqrt_ceil(norm_square);
+    const BigUInt radius_ceiling = sqrt_ceil_newton(
+        norm_square, backend, counters, &local.radius_square_root);
 
     SignedBigInt projected_x = x;
     SignedBigInt projected_y = y;
     projected_x.shift_left(precision_);
     projected_y.shift_left(precision_);
-    projected_x = divide_toward_zero(projected_x, radius_ceiling);
-    projected_y = divide_toward_zero(projected_y, radius_ceiling);
+    projected_x = divide_toward_zero(projected_x,
+                                     radius_ceiling,
+                                     backend,
+                                     counters,
+                                     &local.real_division);
+    projected_y = divide_toward_zero(projected_y,
+                                     radius_ceiling,
+                                     backend,
+                                     counters,
+                                     &local.imaginary_division);
     if (counters != nullptr) {
         ++counters->fixed_point_rounds;
     }
-    return FixedComplex(precision_, std::move(projected_x), std::move(projected_y));
+    FixedComplex result(precision_, std::move(projected_x), std::move(projected_y));
+    local.output_in_unit_disk = result.is_in_closed_unit_disk(backend, counters);
+    if (!local.output_in_unit_disk) {
+        throw std::logic_error("scale-and-project escaped unit disk: " + local.summary());
+    }
+    if (trace != nullptr) {
+        *trace = local;
+    }
+    return result;
 }
 
 ErrorBound FixedComplex::scaling_error(const BigUInt& c,
@@ -125,15 +162,20 @@ std::string FixedComplex::debug_string() const {
     return out.str();
 }
 
-SignedBigInt FixedComplex::divide_toward_zero(const SignedBigInt& numerator,
-                                              const BigUInt& denominator) {
+SignedBigInt FixedComplex::divide_toward_zero(
+    const SignedBigInt& numerator,
+    const BigUInt& denominator,
+    const MultiplicationBackend& backend,
+    CostCounters* counters,
+    DivisionTrace* trace) {
     if (denominator.is_zero()) {
         throw std::domain_error("division by zero");
     }
     if (numerator.is_zero()) {
         return SignedBigInt{};
     }
-    auto [quotient, remainder] = BigUInt::div_mod(numerator.magnitude(), denominator);
+    auto [quotient, remainder] = div_mod_newton(
+        numerator.magnitude(), denominator, backend, counters, trace);
     (void)remainder;
     return SignedBigInt(numerator.sign(), std::move(quotient));
 }

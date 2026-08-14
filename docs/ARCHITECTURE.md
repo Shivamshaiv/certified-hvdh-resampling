@@ -56,10 +56,11 @@ asymptotically relevant event.
 
 `SyntheticTensor` stores a `(d-1)`-dimensional tensor in explicit row-major
 layout, and `synthetic_tensor_fft_normalized` applies the one-dimensional kernel
-along every axis.  The trace charges every RAM-level gather and scatter.  The
-remaining layout obligation is to replace or refine those indexed accesses by the
-paper's sequential fast matrix transpositions in the multitape model; no
-random-access layout step will be treated as free in the final claim.
+along every axis.  Axis lines are exposed and restored by recursive stable transpositions made from
+sequential scans.  The trace verifies the exact bound
+`N(3 log2 N + 2d)` on transposition moves, while contiguous line copies and
+transform work are charged separately.  No strided random-access gather is
+counted as a constant-time tape operation.
 
 ## Synthetic convolution layer
 
@@ -71,5 +72,6 @@ budget from actual backend calls, which may be lower when a packed operand is
 zero.
 
 This is the first module that exposes the eventual recursive multiplication
-boundary in its Section 3 context.  It does not yet close the theorem because the
-multitape transpose and fast scaling obligations remain open.
+boundary in its Section 3 context.  The former multitape-transpose and fast-scaling dependencies are now executable.
+It does not yet close the theorem because Proposition 3.5, Bluestein, Gaussian
+resampling, Section 5, recursive dispatch, and the consolidated recurrence remain.

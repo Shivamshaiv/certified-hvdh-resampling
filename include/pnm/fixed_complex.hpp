@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pnm/error_bound.hpp"
+#include "pnm/fast_arithmetic.hpp"
 #include "pnm/signed_bigint.hpp"
 
 #include <cstddef>
@@ -8,6 +9,16 @@
 #include <string>
 
 namespace pnm {
+
+struct ScaleProjectTrace {
+    bool projection_used = false;
+    SquareRootTrace radius_square_root;
+    DivisionTrace real_division;
+    DivisionTrace imaginary_division;
+    bool output_in_unit_disk = false;
+
+    [[nodiscard]] std::string summary() const;
+};
 
 // Represents 2^{-p}(real_scaled + i*imag_scaled), exactly.
 //
@@ -45,7 +56,8 @@ public:
     // fixed-point approximation and c.
     [[nodiscard]] FixedComplex scale_and_project(const BigUInt& c,
                                                  const MultiplicationBackend& backend,
-                                                 CostCounters* counters = nullptr) const;
+                                                 CostCounters* counters = nullptr,
+                                                 ScaleProjectTrace* trace = nullptr) const;
 
     [[nodiscard]] static ErrorBound half_add_error() { return ErrorBound::less_than(1); }
     [[nodiscard]] static ErrorBound product_rounding_error() {
@@ -59,8 +71,12 @@ public:
     friend bool operator==(const FixedComplex& lhs, const FixedComplex& rhs) noexcept = default;
 
 private:
-    [[nodiscard]] static SignedBigInt divide_toward_zero(const SignedBigInt& numerator,
-                                                         const BigUInt& denominator);
+    [[nodiscard]] static SignedBigInt divide_toward_zero(
+        const SignedBigInt& numerator,
+        const BigUInt& denominator,
+        const MultiplicationBackend& backend,
+        CostCounters* counters,
+        DivisionTrace* trace);
     void require_same_precision(const FixedComplex& other) const;
 
     std::size_t precision_;

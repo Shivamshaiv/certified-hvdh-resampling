@@ -1,5 +1,6 @@
 #include "pnm/big_uint.hpp"
 #include "pnm/fixed_complex.hpp"
+#include "pnm/fast_arithmetic.hpp"
 #include "pnm/multiplier.hpp"
 #include "pnm/paper_constants.hpp"
 #include "pnm/signed_bigint.hpp"
@@ -178,6 +179,91 @@ void test_division() {
     PNM_CHECK(remainder.is_zero());
 }
 
+void test_newton_division() {
+    pnm::SchoolbookBackend backend;
+    for (std::uint64_t numerator = 0U; numerator < 750U; ++numerator) {
+        for (std::uint64_t denominator = 1U; denominator < 73U; ++denominator) {
+            pnm::DivisionTrace trace;
+            const auto actual = pnm::div_mod_newton(
+                pnm::BigUInt(numerator), pnm::BigUInt(denominator), backend, nullptr, &trace);
+            PNM_CHECK_EQ(actual.first, pnm::BigUInt(numerator / denominator));
+            PNM_CHECK_EQ(actual.second, pnm::BigUInt(numerator % denominator));
+            PNM_CHECK(trace.quotient_remainder_identity);
+            PNM_CHECK(trace.remainder_bound_holds);
+            PNM_CHECK(trace.correction_bound_holds);
+        }
+    }
+
+    std::mt19937_64 rng(0x4e4557544f4e4449ULL);
+    for (std::size_t bits = 1U; bits <= 1024U; bits += 37U) {
+        for (int iteration = 0; iteration < 40; ++iteration) {
+            std::vector<pnm::BigUInt::Limb> numerator_limbs((bits + 31U) / 32U);
+            std::vector<pnm::BigUInt::Limb> denominator_limbs((bits + 63U) / 64U);
+            for (auto& limb : numerator_limbs) {
+                limb = static_cast<pnm::BigUInt::Limb>(rng());
+            }
+            for (auto& limb : denominator_limbs) {
+                limb = static_cast<pnm::BigUInt::Limb>(rng());
+            }
+            auto numerator = pnm::BigUInt::from_limbs_le(std::move(numerator_limbs));
+            auto denominator = pnm::BigUInt::from_limbs_le(std::move(denominator_limbs));
+            if (denominator.is_zero()) {
+                denominator = pnm::BigUInt(1U);
+            }
+            const auto expected = pnm::BigUInt::div_mod(numerator, denominator);
+            pnm::DivisionTrace trace;
+            const auto actual = pnm::div_mod_newton(
+                numerator, denominator, backend, nullptr, &trace);
+            PNM_CHECK_EQ(actual.first, expected.first);
+            PNM_CHECK_EQ(actual.second, expected.second);
+            PNM_CHECK(trace.final_corrections <= 4U);
+        }
+    }
+}
+
+void test_newton_square_root() {
+    pnm::SchoolbookBackend backend;
+    for (std::uint64_t value = 0U; value < 20'000U; ++value) {
+        pnm::SquareRootTrace trace;
+        const auto floor = pnm::sqrt_floor_newton(
+            pnm::BigUInt(value), backend, nullptr, &trace);
+        PNM_CHECK_EQ(floor, pnm::BigUInt(floor_sqrt_u64(value)));
+        PNM_CHECK(trace.floor_certificate_holds);
+        PNM_CHECK(trace.iteration_bound_holds);
+        const auto expected_floor = floor_sqrt_u64(value);
+        const auto expected_ceil = expected_floor * expected_floor == value
+                                       ? expected_floor
+                                       : expected_floor + 1U;
+        PNM_CHECK_EQ(pnm::sqrt_ceil_newton(pnm::BigUInt(value), backend),
+                     pnm::BigUInt(expected_ceil));
+    }
+
+    std::mt19937_64 rng(0x4e4557544f4e5351ULL);
+    for (std::size_t bits = 1U; bits <= 1024U; bits += 31U) {
+        for (int iteration = 0; iteration < 25; ++iteration) {
+            std::vector<pnm::BigUInt::Limb> limbs((bits + 31U) / 32U);
+            for (auto& limb : limbs) {
+                limb = static_cast<pnm::BigUInt::Limb>(rng());
+            }
+            const auto value = pnm::BigUInt::from_limbs_le(std::move(limbs));
+            pnm::SquareRootTrace trace;
+            const auto actual = pnm::sqrt_floor_newton(value, backend, nullptr, &trace);
+            const auto expected = pnm::BigUInt::sqrt_floor(value);
+            PNM_CHECK_EQ(actual, expected);
+            PNM_CHECK(trace.floor_certificate_holds);
+            PNM_CHECK(trace.iteration_bound_holds);
+        }
+    }
+
+    for (std::size_t bits = 1U; bits <= 1024U; bits += 29U) {
+        auto root = pnm::BigUInt::power_of_two(bits);
+        root += pnm::BigUInt(12345U);
+        const auto square = backend.multiply(root, root);
+        PNM_CHECK_EQ(pnm::sqrt_floor_newton(square, backend), root);
+        PNM_CHECK_EQ(pnm::sqrt_ceil_newton(square, backend), root);
+    }
+}
+
 void test_square_root() {
     for (std::uint64_t value = 0U; value < 100'000U; ++value) {
         const auto expected = floor_sqrt_u64(value);
@@ -243,16 +329,27 @@ void test_fixed_complex_section_2_primitives() {
 
     const pnm::FixedComplex inside(
         precision, pnm::SignedBigInt(64), pnm::SignedBigInt(0));
-    const auto doubled = inside.scale_and_project(pnm::BigUInt(2U), backend);
+    pnm::ScaleProjectTrace inside_trace;
+    const auto doubled = inside.scale_and_project(
+        pnm::BigUInt(2U), backend, nullptr, &inside_trace);
     PNM_CHECK_EQ(doubled.real_scaled().to_decimal(), "128");
     PNM_CHECK_EQ(doubled.imag_scaled().to_decimal(), "0");
+    PNM_CHECK(!inside_trace.projection_used);
+    PNM_CHECK(inside_trace.output_in_unit_disk);
 
     // Exercise the projection branch.  This input is for implementation testing;
     // it is not presented as satisfying Lemma 2.2's mathematical preconditions.
     const pnm::FixedComplex outside(
         precision, pnm::SignedBigInt(200), pnm::SignedBigInt(200));
-    const auto projected = outside.scale_and_project(pnm::BigUInt(2U), backend);
+    pnm::ScaleProjectTrace projection_trace;
+    const auto projected = outside.scale_and_project(
+        pnm::BigUInt(2U), backend, nullptr, &projection_trace);
     PNM_CHECK(projected.is_in_closed_unit_disk(backend));
+    PNM_CHECK(projection_trace.projection_used);
+    PNM_CHECK(projection_trace.output_in_unit_disk);
+    PNM_CHECK(projection_trace.radius_square_root.floor_certificate_holds);
+    PNM_CHECK(projection_trace.real_division.quotient_remainder_identity);
+    PNM_CHECK(projection_trace.imaginary_division.quotient_remainder_identity);
 
     const auto scaling_error =
         pnm::FixedComplex::scaling_error(pnm::BigUInt(3U), pnm::ErrorBound::less_than(5U));
@@ -660,8 +757,17 @@ void test_synthetic_tensor_fft_proposition_3_3() {
                 PNM_CHECK(trace.axis_log_sum == axis_log_sum);
                 PNM_CHECK(trace.axis_transform_calls == expected_axis_calls);
                 PNM_CHECK(trace.input_ring_copies == total);
-                PNM_CHECK(trace.gather_ring_copies == total * shape.size());
-                PNM_CHECK(trace.scatter_ring_moves == total * shape.size());
+                PNM_CHECK(trace.line_input_ring_copies == total * shape.size());
+                PNM_CHECK(trace.line_output_ring_moves == total * shape.size());
+                PNM_CHECK(trace.gather_ring_copies == trace.line_input_ring_copies);
+                PNM_CHECK(trace.scatter_ring_moves == trace.line_output_ring_moves);
+                PNM_CHECK(trace.transpose_forward_ring_moves ==
+                          total * (axis_log_sum + shape.size()));
+                PNM_CHECK(trace.transpose_inverse_ring_moves ==
+                          total * (2U * axis_log_sum + shape.size()));
+                PNM_CHECK(trace.transpose_ring_move_bound ==
+                          total * (3U * axis_log_sum + 2U * shape.size()));
+                PNM_CHECK(trace.transpose_bound_holds);
                 PNM_CHECK(trace.butterflies == (total / 2U) * axis_log_sum);
                 PNM_CHECK(trace.ring_half_operations == total * axis_log_sum);
                 PNM_CHECK(trace.coordinate_half_rounds == total * r * axis_log_sum);
@@ -1016,7 +1122,9 @@ int main() {
         {"BigUInt add/subtract/shift", test_big_uint_add_subtract_and_shift},
         {"schoolbook multiplication", test_schoolbook_multiplication},
         {"division", test_division},
+        {"Newton division", test_newton_division},
         {"square root", test_square_root},
+        {"Newton square root", test_newton_square_root},
         {"signed bigint", test_signed_bigint},
         {"fixed-complex Section 2 primitives", test_fixed_complex_section_2_primitives},
         {"synthetic-ring Kronecker multiplication", test_synthetic_ring_kronecker},

@@ -46,8 +46,20 @@ struct SyntheticTensorFftTrace {
     std::size_t axis_transform_calls = 0U;
 
     std::size_t input_ring_copies = 0U;
+    // Contiguous line extraction/insertion after sequential transposition.
+    // The legacy gather/scatter names are retained as exact aliases so older
+    // trace consumers continue to work.
+    std::size_t line_input_ring_copies = 0U;
+    std::size_t line_output_ring_moves = 0U;
     std::size_t gather_ring_copies = 0U;
     std::size_t scatter_ring_moves = 0U;
+
+    // Explicit stable tape transpositions.  No random-access gather/scatter is
+    // hidden in the Proposition 3.3 implementation.
+    std::size_t transpose_forward_ring_moves = 0U;
+    std::size_t transpose_inverse_ring_moves = 0U;
+    std::size_t transpose_ring_move_bound = 0U;
+    bool transpose_bound_holds = false;
 
     std::size_t butterflies = 0U;
     std::size_t ring_half_operations = 0U;
@@ -61,7 +73,8 @@ struct SyntheticTensorFftTrace {
 };
 
 // Proposition 3.3: apply the normalized synthetic DFT along every row-major
-// tensor axis.  Every gather and scatter is explicit and counted in trace.
+// tensor axis.  Axis lines are exposed by recursive stable transpositions made
+// solely of sequential scans, then restored by the inverse transposition.
 //
 // Preconditions from the paper: every axis length is a power of two in
 // {2, 4, ..., 2r}, and every input coordinate belongs to the closed complex

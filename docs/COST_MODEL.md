@@ -47,9 +47,10 @@ Counters are valuable for detecting accidental extra products, but a measured
 counter is not an asymptotic proof.  Each counter family must be paired with a
 symbolic upper bound valid for all inputs satisfying the module preconditions.
 
-## Current caveat
+## Multiplication-time scaling primitives
 
-The reference implementation of Lemma 2.2 uses binary long division and a
-restoring square root.  It is functionally exact, but those routines have not yet
-been replaced by multiplication-time algorithms.  Consequently Lemma 2.2 is not
-yet complexity-complete even though its output and error contract are tested.
+Lemma 2.2 now uses backend-routed reciprocal Newton division and integer Newton
+square root.  The exact traces certify quotient/remainder identities, floor-root
+inequalities, bounded terminal corrections, and logarithmic iteration counts.
+The conservative structural bound is `O(M(p) log^2 p + p log^2 p)`, which is a
+lower-order `O(p^(1+delta))` term for every fixed `delta>0` in the theorem profile.
