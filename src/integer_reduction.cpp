@@ -213,8 +213,8 @@ struct CoefficientRecord {
     bool& nonnegative,
     std::size_t& maximum_bits) {
     const BigUInt source_size(static_cast<std::uint64_t>(approximation.size()));
-    const std::size_t recovery_shift =
-        profile.precision - 2U * profile.chunk_bits;
+    const std::size_t recovery_shift = profile.precision - checked_multiply(
+        2U, profile.chunk_bits, "recovery shift overflow");
     std::vector<std::size_t> inverse_label(labels.size());
     for (std::size_t exponent = 0U; exponent < labels.size(); ++exponent) {
         inverse_label[labels[exponent]] = exponent;
@@ -261,11 +261,28 @@ struct CoefficientRecord {
 }
 
 [[nodiscard]] bool validate_profile(
-    const IntegerMultiplicationProfile& profile) {
-    if (profile.source_shape.size() < 2U ||
+    const IntegerMultiplicationProfile& profile,
+    const ResidualGaussianTensorOptions* residual_options) {
+    // `theorem_profile` is not caller-authenticated metadata.  No materialized
+    // theorem-sized execution profile exists in this program yet, so accepting
+    // `true` here would let a caller forge the most important claim bit simply
+    // by copying a reduced profile.  The symbolic Section-5 theorem certificate
+    // remains a separate API until a source-refined profile constructor exists.
+    if (profile.chunk_bits >
+        std::numeric_limits<std::size_t>::max() / 3U) {
+        return false;
+    }
+    const std::size_t twice_chunk_bits = 2U * profile.chunk_bits;
+    if (profile.theorem_profile || profile.source_shape.size() < 2U ||
         profile.source_shape.size() != profile.target_shape.size() ||
-        profile.chunk_bits == 0U || profile.precision <= 2U * profile.chunk_bits ||
+        profile.chunk_bits == 0U || profile.precision <= twice_chunk_bits ||
+        profile.precision <= 100U ||
         profile.alpha < 2U || !pairwise_coprime(profile.source_shape)) {
+        return false;
+    }
+    if (residual_options != nullptr &&
+        (residual_options->band_widths.size() != profile.source_shape.size() ||
+         residual_options->maximum_neumann_terms == 0U)) {
         return false;
     }
     if (profile.alpha > std::numeric_limits<std::size_t>::max() / profile.alpha) {
@@ -280,21 +297,35 @@ struct CoefficientRecord {
         const std::size_t target = profile.target_shape[axis];
         if (source < 2U || source >= target || (source & 1U) == 0U ||
             target < 4U || !std::has_single_bit(target) ||
+            static_cast<std::size_t>(std::bit_width(target)) >
+                profile.precision ||
             target > profile.target_shape.back() ||
             profile.target_shape.back() % target != 0U ||
             std::gcd(source, target) != 1U) {
             return false;
         }
-        BigUInt alpha_fourth(static_cast<std::uint64_t>(alpha_square));
-        alpha_fourth = BigUInt::multiply_schoolbook(alpha_fourth, alpha_fourth);
-        BigUInt lhs = BigUInt::multiply_schoolbook(
-            alpha_fourth,
-            BigUInt(static_cast<std::uint64_t>(target - source)));
-        BigUInt rhs = BigUInt::multiply_schoolbook(
-            BigUInt(static_cast<std::uint64_t>(profile.precision)),
-            BigUInt(static_cast<std::uint64_t>(source)));
-        if (lhs <= rhs) {
-            return false;
+        if (residual_options == nullptr) {
+            BigUInt alpha_fourth(static_cast<std::uint64_t>(alpha_square));
+            alpha_fourth = BigUInt::multiply_schoolbook(
+                alpha_fourth, alpha_fourth);
+            BigUInt lhs = BigUInt::multiply_schoolbook(
+                alpha_fourth,
+                BigUInt(static_cast<std::uint64_t>(target - source)));
+            BigUInt rhs = BigUInt::multiply_schoolbook(
+                BigUInt(static_cast<std::uint64_t>(profile.precision)),
+                BigUInt(static_cast<std::uint64_t>(source)));
+            if (lhs <= rhs) {
+                return false;
+            }
+        } else {
+            const std::size_t width = residual_options->band_widths[axis];
+            const BigUInt decay_lhs = BigUInt::multiply_schoolbook(
+                BigUInt(static_cast<std::uint64_t>(alpha_square)),
+                BigUInt(static_cast<std::uint64_t>(target - source)));
+            if (width > (source - 1U) / 2U ||
+                decay_lhs < BigUInt(static_cast<std::uint64_t>(source))) {
+                return false;
+            }
         }
     }
     const std::size_t gamma = checked_multiply(
@@ -332,14 +363,35 @@ IntegerMultiplicationProfile executable_section_5_profile() {
     };
 }
 
+IntegerMultiplicationProfile executable_section_5_residual_profile() {
+    return IntegerMultiplicationProfile{
+        .source_shape = {5U, 7U},
+        .target_shape = {8U, 16U},
+        .alpha = 2U,
+        .precision = 256U,
+        .chunk_bits = 8U,
+        .theorem_profile = false,
+        .name = "executable-section-5-residual-relaxed",
+    };
+}
+
+ResidualGaussianTensorOptions executable_section_5_residual_options() {
+    return ResidualGaussianTensorOptions{
+        .band_widths = {2U, 3U},
+        .inverse_radius_budget_units = BigUInt(8192U),
+        .maximum_neumann_terms = 16U,
+    };
+}
+
 BigUInt multiply_via_section_5(
     const BigUInt& lhs,
     const BigUInt& rhs,
     const IntegerMultiplicationProfile& profile,
     const MultiplicationBackend& backend,
     CostCounters* counters,
-    IntegerReductionTrace* trace) {
-    const bool profile_holds = validate_profile(profile);
+    IntegerReductionTrace* trace,
+    const ResidualGaussianTensorOptions* residual_options) {
+    const bool profile_holds = validate_profile(profile, residual_options);
     if (!profile_holds) {
         throw std::invalid_argument("invalid Proposition 5.4 profile");
     }
@@ -385,10 +437,12 @@ BigUInt multiply_via_section_5(
         profile.alpha,
         backend,
         &convolution_counters,
-        &convolution_trace);
+        &convolution_trace,
+        residual_options);
 
     BigUInt recovery_scale(static_cast<std::uint64_t>(source_points));
-    recovery_scale <<= 2U * profile.chunk_bits;
+    recovery_scale <<= checked_multiply(
+        2U, profile.chunk_bits, "recovery scale shift overflow");
     BigUInt quarter_lhs = backend.multiply(
         convolution_trace.output_error.units,
         recovery_scale,
@@ -435,7 +489,9 @@ BigUInt multiply_via_section_5(
             index, profile.chunk_bits, "overlap-add shift overflow");
         product += contribution;
     }
-    const bool coefficient_bound = maximum_bits <= 3U * profile.chunk_bits;
+    const std::size_t coefficient_bit_bound = checked_multiply(
+        3U, profile.chunk_bits, "3b coefficient bound overflow");
+    const bool coefficient_bound = maximum_bits <= coefficient_bit_bound;
     if (!coefficient_bound) {
         throw std::logic_error("Proposition 5.4 3b coefficient bound failed");
     }

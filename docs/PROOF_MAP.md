@@ -127,9 +127,17 @@ explicit.  The test suite injects zero and perturbed candidates, separates the
 relaxed certificate domain from the stronger published Neumann domain, and
 cross-checks the ties-up convention at even `s`.
 
-The C++ component does not yet replace the published `apply_B` inverse inside
-the complete Gaussian map.  That integration requires the open error-composition
-edge in Section 8.
+The residual option now replaces the published `apply_B` inverse after an
+accepted exact certificate.  It halves the candidate, checks the fixed-grid
+domain, certifies the complete `D0` interval, and exposes the strict
+`ceil(U/2)+5` ULP map bound.  Tensor axes reuse one prepared factorization and
+  compose exact dyadic operator-norm bounds.  The same option reaches the
+  coprime-DFT/convolution constructions used by Propositions 5.2--5.3 and the
+  reduced Proposition-5.4 reconstruction.  The exact forward-`A` row ledger
+  and map-norm recurrence make the reduced profile pass the actual numerical
+  Proposition-5.2/5.3 envelopes and the quarter-error test.  Its much coarser
+  dimension-absorption sufficient diagnostic remains false.  These are finite
+  accepted-path theorems, not a uniform solver/runtime theorem.
 
 ### Cross-language exact-record replay
 
@@ -194,8 +202,8 @@ Nothing here is `LEAN VERIFIED` and no C++ semantics theorem is claimed.
 | `w>=s/2` triggers a dense solve. | Correctness may survive but sparse complexity fails. | Reject the fast path or label a dense run as toy/local only. |
 | Same relaxed parameters fall back to published Neumann. | `theta>p/alpha^4` may be false; cost theorem fails. | Restart the entire independent published level with its own parameters. |
 | Precision is increased until success without a cap. | Failed attempts can destroy the recurrence. | Require predetermined retry, work, and memory caps. |
-| Setup is not reused across tensor fibers. | Claimed per-RHS benefit disappears. | Count setup at every distinct `(s,t,alpha,w,P)` and prove amortization. |
-| Local radius is inserted into the full map without rescaling. | `D`, tensor, and `2^gamma` errors can exceed final rounding budget. | Full composition remains `OPEN`. |
+| Setup is not reused across tensor fibers. | Claimed per-RHS benefit disappears. | The prepared object is retained once per axis; exact setup and cumulative RHS counters are regression-tested. Uniform recursive-level amortization remains open. |
+| Local radius is inserted into the full map without rescaling. | `D`, tensor, and `2^gamma` errors can exceed final rounding budget. | The accepted radius now passes through an exact `J0`, `D0`, tensor-norm, DFT, scaling, convolution, and quarter-error ledger. |
 
 ## 8. Missing edges before a full theorem
 
@@ -203,19 +211,22 @@ The following dependency edges are absent and must not be inferred:
 
 ```text
 local N^-1 enclosure
-  -/-> complete Proposition 4.7 map under relaxed theta
-  -/-> tensor Theorem 4.1 with explicit finite constants
-  -/-> Section 5 parameter feasibility and exact rounding
-  -/-> recursive contraction
+  ---> complete one-dimensional B under relaxed theta (finite acceptance)
+  ---> tensor Theorem 4.1 error recurrence (finite acceptance)
+  ---> reduced coprime transform/convolution and exact Proposition-5.4 rounding
+  -/-> uniform relaxed prime/parameter theorem
+  -/-> bounded whole-level retry and source-level bit cost
+  -/-> production recursive contraction
   -/-> end-to-end O(n log n) implementation
 ```
 
 Closing them requires, at minimum:
 
 1. an explicit fixed-point/ball guard-bit theorem for the source implementation;
-2. composition with every resampling and DFT error term;
-3. amortized preprocessing and sparse-memory proofs;
-4. a complete whole-level fallback with bounded abandoned work;
+2. a uniform accepted-radius and retry theorem (finite composition is closed);
+3. whole-level preprocessing amortization and abandoned-work bounds;
+4. a complete whole-level fallback with independently valid parameters;
 5. a relaxed-gap Section 5 parameter and prime-selection theorem;
-6. exact reconstruction and recurrence closure; and
-7. independent proof and reproducibility audits.
+6. replacement of the finite guarded dispatcher by a uniform, role-aware
+   production parameter family, together with recurrence closure; and
+7. continued independent proof and reproducibility audits.

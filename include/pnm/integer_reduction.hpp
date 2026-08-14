@@ -14,6 +14,9 @@ struct IntegerMultiplicationProfile {
     std::size_t alpha = 0U;
     std::size_t precision = 0U;
     std::size_t chunk_bits = 0U;
+    // Reserved provenance bit.  multiply_via_section_5 rejects `true` until a
+    // source-refined theorem-profile constructor can authenticate it; callers
+    // cannot promote a reduced profile by mutating this field.
     bool theorem_profile = false;
     std::string name;
 };
@@ -54,18 +57,31 @@ struct IntegerReductionTrace {
 
 // Proposition 5.4 for an explicit admissible profile.  Every multiplication
 // inside Propositions 5.2--5.3 is routed through `backend`, so passing a
-// recursive backend closes the self-reference required by the main algorithm.
+// recursive backend routes those multiplication requests back through
+// Section 5 and closes the finite executable call graph.  This interface alone
+// does not provide a uniform theorem-profile recurrence.
 [[nodiscard]] BigUInt multiply_via_section_5(
     const BigUInt& lhs,
     const BigUInt& rhs,
     const IntegerMultiplicationProfile& profile,
     const MultiplicationBackend& backend,
     CostCounters* counters = nullptr,
-    IntegerReductionTrace* trace = nullptr);
+    IntegerReductionTrace* trace = nullptr,
+    const ResidualGaussianTensorOptions* residual_options = nullptr);
 
 // A deliberately small, fully executable profile used to exercise the entire
 // Proposition 5.4 reduction.  It is not the asymptotic theorem profile; the
 // theorem profile is certified separately by Section5TheoremCertificate.
 [[nodiscard]] IntegerMultiplicationProfile executable_section_5_profile();
+
+// Reduced but complete Proposition-5.4 profile whose Gaussian inverse lies in
+// the relaxed Lemma-4.6 regime and fails the published Neumann hypothesis.
+// It is an executable integration witness, not an asymptotically contracting
+// theorem profile.
+[[nodiscard]] IntegerMultiplicationProfile
+executable_section_5_residual_profile();
+
+[[nodiscard]] ResidualGaussianTensorOptions
+executable_section_5_residual_options();
 
 }  // namespace pnm

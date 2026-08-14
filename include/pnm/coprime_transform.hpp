@@ -19,6 +19,7 @@ struct CoprimeDftTrace {
     std::size_t precision = 0U;
     std::size_t gamma = 0U;
     bool inverse = false;
+    bool residual_gaussian_inverse_used = false;
 
     GaussianTensorTrace forward_resampling;
     ComplexDftTrace power_of_two_dft;
@@ -48,8 +49,9 @@ struct CoprimeDftTrace {
 // Proposition 5.2.  Computes the normalized multidimensional DFT for pairwise
 // coprime odd source dimensions by Gaussian resampling to power-of-two target
 // dimensions.  The implementation always records the exact composed error
-// bound; `proposition_error_bound_holds` records when the Section 5 parameter
-// inequalities simplify it to 2^(gamma+5) T log_2 T.
+// bound; `proposition_error_bound_holds` records its direct exact comparison
+// with 2^(gamma+5) T log_2 T.  `dimension_term_absorbed` separately records
+// the paper's sufficient parameter simplification.
 [[nodiscard]] ComplexTensor coprime_dft_normalized(
     const ComplexTensor& input,
     const std::vector<std::size_t>& target_shape,
@@ -57,7 +59,8 @@ struct CoprimeDftTrace {
     const MultiplicationBackend& backend,
     bool inverse = false,
     CostCounters* counters = nullptr,
-    CoprimeDftTrace* trace = nullptr);
+    CoprimeDftTrace* trace = nullptr,
+    const ResidualGaussianTensorOptions* residual_options = nullptr);
 
 struct CoprimeConvolutionTrace {
     std::vector<std::size_t> source_shape;
@@ -68,6 +71,7 @@ struct CoprimeConvolutionTrace {
     std::size_t alpha = 0U;
     std::size_t precision = 0U;
     std::size_t gamma = 0U;
+    bool residual_gaussian_inverse_used = false;
 
     CoprimeDftTrace lhs_forward;
     CoprimeDftTrace rhs_forward;
@@ -104,6 +108,7 @@ struct CoprimeConvolutionTrace {
     std::size_t alpha,
     const MultiplicationBackend& backend,
     CostCounters* counters = nullptr,
-    CoprimeConvolutionTrace* trace = nullptr);
+    CoprimeConvolutionTrace* trace = nullptr,
+    const ResidualGaussianTensorOptions* residual_options = nullptr);
 
 }  // namespace pnm

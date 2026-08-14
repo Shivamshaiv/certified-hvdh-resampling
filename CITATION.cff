@@ -1,31 +1,31 @@
 cff-version: 1.2.0
-message: "Please cite this software and the Harvey--van der Hoeven paper separately."
+message: "Please cite this software; also cite the Harvey--van der Hoeven paper listed under references when using the underlying algorithm."
 title: "Certified HvH Resampling"
 type: software
 authors:
   - family-names: Patel
     given-names: Shivam
 license: MIT
-version: 0.2.0
+version: 0.3.0
 date-released: 2026-08-14
 repository-code: "https://github.com/Shivamshaiv/certified-hvdh-resampling"
 abstract: >-
-  A sparse residual-certified finite-parameter implementation of the
-  normalized Gaussian-resampling inverse used in Harvey--van der Hoeven
-  integer multiplication, with an untrusted banded--Woodbury candidate and
-  full-operator tail certification.
-preferred-citation:
-  type: article
-  title: "Integer multiplication in time O(n log n)"
-  authors:
-    - family-names: Harvey
-      given-names: David
-    - family-names: van der Hoeven
-      given-names: Joris
-  journal: "Annals of Mathematics"
-  volume: 193
-  issue: 2
-  year: 2021
-  start: 563
-  end: 617
-  doi: "10.4007/annals.2021.193.2.4"
+  A residual-certified finite-parameter implementation of the Harvey--van der
+  Hoeven Gaussian inverse, with reusable untrusted banded--Woodbury candidates,
+  full-operator tail certification, complete tensor error composition, and a
+  reduced exact Proposition-5.4 multiplication path.
+references:
+  - type: article
+    title: "Integer multiplication in time O(n log n)"
+    authors:
+      - family-names: Harvey
+        given-names: David
+      - family-names: van der Hoeven
+        given-names: Joris
+    journal: "Annals of Mathematics"
+    volume: 193
+    issue: 2
+    year: 2021
+    start: 563
+    end: 617
+    doi: "10.4007/annals.2021.193.2.4"

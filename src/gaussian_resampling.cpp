@@ -113,6 +113,36 @@ namespace {
     return lhs > rhs && alpha_square_check < size_as_big(p.precision);
 }
 
+[[nodiscard]] bool relaxed_parameter_certificate(const GaussianParameters& p,
+                                                  std::size_t band_width) {
+    const NormalizedInverseParameters inverse_parameters{
+        p.source, p.target, p.alpha, p.precision, band_width};
+    if (!normalized_inverse_relaxed_certificate_domain(inverse_parameters)) {
+        return false;
+    }
+    const BigUInt alpha_square = BigUInt::multiply_schoolbook(
+        size_as_big(p.alpha), size_as_big(p.alpha));
+    // Retain the finite precision restriction used throughout Section 4.2.
+    // In particular it implies gamma-2 < 2p for Lemma 2.14.
+    return alpha_square < size_as_big(p.precision);
+}
+
+[[nodiscard]] BigUInt ceil_div_big(const BigUInt& numerator,
+                                   const BigUInt& denominator) {
+    if (denominator.is_zero()) {
+        throw std::domain_error("Gaussian certificate division by zero");
+    }
+    auto [quotient, remainder] = BigUInt::div_mod(numerator, denominator);
+    if (!remainder.is_zero()) {
+        quotient.add_small(1U);
+    }
+    return quotient;
+}
+
+[[nodiscard]] BigUInt coordinate_l1_units(const FixedComplex& value) {
+    return value.real_scaled().magnitude() + value.imag_scaled().magnitude();
+}
+
 [[nodiscard]] std::size_t modular_add(std::size_t lhs,
                                       std::size_t rhs,
                                       std::size_t modulus) {
@@ -370,11 +400,23 @@ std::string GaussianMapTrace::summary() const {
         << ", products=" << complex_products
         << ", tape=" << tape_head_moves << "/" << tape_head_move_bound
         << ", parameters=" << (parameter_certificate_holds ? "PASS" : "FAIL")
-        << ", tails="
-        << ((source_tail_certificate_holds && inverse_tail_certificate_holds &&
-             neumann_tail_certificate_holds)
-                ? "PASS"
-                : "FAIL")
+        << ", A_terms=" << maximum_source_retained_terms
+        << ", A_error="
+        << (source_error_certificate_holds ? "PASS" : "FAIL")
+        << ", A_norm="
+        << (source_map_norm_certificate_holds ? "PASS" : "FAIL")
+        << ", inverse="
+        << (residual_inverse_used
+                ? (inverse_solution_certificate_holds ? "RESIDUAL-PASS"
+                                                      : "RESIDUAL-FAIL")
+                : (neumann_tail_certificate_holds ? "NEUMANN-PASS"
+                                                   : "NEUMANN-FAIL"))
+        << ", map_norm="
+        << (residual_inverse_used
+                ? (map_norm_certificate_holds ? "PASS" : "FAIL")
+                : "published")
+        << ", complete_tape_cost="
+        << (complete_tape_cost_certificate_holds ? "PASS" : "OPEN")
         << ", unit_disk=" << (all_outputs_in_unit_disk ? "PASS" : "FAIL")
         << ", error=" << output_error.to_string();
     return out.str();
@@ -392,6 +434,42 @@ GaussianResampler1D::GaussianResampler1D(
         throw std::invalid_argument("Gaussian parameters violate Proposition 4.7");
     }
 
+    initialize_index_plan();
+}
+
+GaussianResampler1D::GaussianResampler1D(
+    GaussianParameters parameters,
+    ResidualGaussianInverseOptions residual_options,
+    const MultiplicationBackend& backend,
+    CostCounters* counters)
+    : parameters_(parameters),
+      backend_(backend),
+      counters_(counters),
+      exponentials_(backend, counters),
+      residual_options_(std::move(residual_options)) {
+    if (!relaxed_parameter_certificate(
+            parameters_, residual_options_->band_width)) {
+        throw std::invalid_argument(
+            "Gaussian parameters violate the residual-certified relaxed domain");
+    }
+    if (residual_options_->maximum_neumann_terms == 0U) {
+        throw std::invalid_argument(
+            "residual Gaussian maximum Neumann term count must be positive");
+    }
+    residual_inverse_ = std::make_unique<ResidualCertifiedNormalizedInverse>(
+        NormalizedInverseParameters{
+            parameters_.source,
+            parameters_.target,
+            parameters_.alpha,
+            parameters_.precision,
+            residual_options_->band_width},
+        backend_,
+        counters_);
+
+    initialize_index_plan();
+}
+
+void GaussianResampler1D::initialize_index_plan() {
     nearest_quotient_.resize(parameters_.source);
     centered_remainder_.reserve(parameters_.source);
     const std::size_t quotient_step = parameters_.target / parameters_.source;
@@ -443,8 +521,10 @@ std::vector<FixedComplex> GaussianResampler1D::apply_A(
     GaussianMapTrace local;
     local.parameters = parameters_;
     local.parameter_certificate_holds = true;
+    const std::size_t source_radius_factor =
+        ceil_sqrt_size(parameters_.precision);
     local.source_truncation_radius = checked_multiply(
-        ceil_sqrt_size(parameters_.precision),
+        source_radius_factor,
         parameters_.alpha,
         "source truncation radius overflow");
     local.inverse_truncation_radius = inverse_radius(
@@ -456,14 +536,26 @@ std::vector<FixedComplex> GaussianResampler1D::apply_A(
     BigUInt neumann_denominator = BigUInt::multiply_schoolbook(
         alpha_square, size_as_big(parameters_.target - parameters_.source));
     local.neumann_terms = ceil_ratio_big(neumann_numerator, neumann_denominator);
-    local.source_tail_certificate_holds = true;
+    const BigUInt source_radius_factor_square = BigUInt::multiply_schoolbook(
+        size_as_big(source_radius_factor), size_as_big(source_radius_factor));
+    bool source_radius_is_minimal = source_radius_factor > 0U;
+    if (source_radius_factor > 0U) {
+        const BigUInt predecessor = size_as_big(source_radius_factor - 1U);
+        source_radius_is_minimal = BigUInt::multiply_schoolbook(
+            predecessor, predecessor) < size_as_big(parameters_.precision);
+    }
+    // This is the exact integer hypothesis used by the omitted-tail step in
+    // HvdH Lemma 4.9: m = alpha*ceil(sqrt(p)), alpha >= 2, and alpha^2 < p.
+    // Under it the discarded positive Gaussian tail is strictly below one ULP.
+    local.source_tail_certificate_holds =
+        source_radius_factor_square >= size_as_big(parameters_.precision) &&
+        source_radius_is_minimal &&
+        alpha_square < size_as_big(parameters_.precision) &&
+        parameters_.alpha >= 2U;
+    local.source_tail_error_units = BigUInt(1U);
+    local.source_exponential_certificates_hold = true;
     local.inverse_tail_certificate_holds = true;
     local.neumann_tail_certificate_holds = true;
-    local.a_error = strict_units(checked_multiply(
-        16U, parameters_.precision, "A error overflow"));
-    BigUInt p_square = BigUInt::multiply_schoolbook(
-        size_as_big(parameters_.precision), size_as_big(parameters_.precision));
-    local.output_error = strict_units(p_square);
 
     const BigUInt alpha_square_t_square = BigUInt::multiply_schoolbook(
         alpha_square,
@@ -502,6 +594,18 @@ std::vector<FixedComplex> GaussianResampler1D::apply_A(
                     alpha_square_t_square,
                     parameters_.precision,
                     &exp_trace);
+                const bool exponential_holds =
+                    exp_trace.interval_certificate_holds &&
+                    exp_trace.unit_disk_holds &&
+                    exp_trace.output_error.strict &&
+                    exp_trace.output_error.units <= BigUInt(2U);
+                local.source_exponential_certificates_hold =
+                    local.source_exponential_certificates_hold &&
+                    exponential_holds;
+                if (!exponential_holds) {
+                    throw std::logic_error(
+                        "Gaussian A exponential certificate failed");
+                }
                 absorb_exp_trace(local, exp_trace);
                 weight = divide_positive_real(
                     exponential,
@@ -516,6 +620,8 @@ std::vector<FixedComplex> GaussianResampler1D::apply_A(
             ++local.gaussian_weights;
             ++local.complex_products;
         }
+        local.maximum_source_retained_terms = std::max(
+            local.maximum_source_retained_terms, terms.size());
         output.push_back(sum_terms(
             parameters_.precision, terms, local, backend_, counters_));
 
@@ -527,6 +633,68 @@ std::vector<FixedComplex> GaussianResampler1D::apply_A(
             remainder += parameters_.source;
         }
     }
+
+    // If e_hat approximates exp(-pi*x) within two ULPs, exact floor division
+    // by 2*alpha gives a Gaussian coefficient with error
+    //
+    //   < (1 + 1/alpha) ULP.
+    //
+    // A rounded complex product adds <2 ULPs.  The retained terms are summed
+    // as exact scaled integers, and the complete omitted tail contributes
+    // <1 ULP.  For q retained terms this is the exact integer envelope
+    //
+    //   ceil(q*(3*alpha + 1)/alpha) + 1.
+    const BigUInt retained_terms =
+        size_as_big(local.maximum_source_retained_terms);
+    BigUInt alpha_units = size_as_big(parameters_.alpha);
+    BigUInt alpha_plus_one = alpha_units;
+    alpha_plus_one.add_small(1U);
+    const BigUInt coefficient_numerator = BigUInt::multiply_schoolbook(
+        retained_terms, alpha_plus_one);
+    local.maximum_source_coefficient_error_units = ceil_div_big(
+        coefficient_numerator, alpha_units);
+    local.maximum_source_product_rounding_error_units = retained_terms;
+    local.maximum_source_product_rounding_error_units <<= 1U;
+    BigUInt local_a_error =
+        local.maximum_source_coefficient_error_units +
+        local.maximum_source_product_rounding_error_units;
+    local_a_error += local.source_tail_error_units;
+
+    BigUInt combined_factor = alpha_units;
+    combined_factor.multiply_small(3U);
+    combined_factor.add_small(1U);
+    BigUInt combined_error = ceil_div_big(
+        BigUInt::multiply_schoolbook(retained_terms, combined_factor),
+        alpha_units);
+    combined_error.add_small(1U);
+    const BigUInt maximum_retained_terms = BigUInt::multiply_schoolbook(
+        BigUInt(2U), size_as_big(local.source_truncation_radius));
+    local.source_term_count_certificate_holds =
+        retained_terms <= maximum_retained_terms;
+    local.source_error_certificate_holds =
+        local.source_tail_certificate_holds &&
+        local.source_term_count_certificate_holds &&
+        local.source_exponential_certificates_hold &&
+        local_a_error == combined_error;
+    local.a_error = strict_units(local_a_error);
+    local.output_error = local.a_error;
+
+    // Lemma 4.5 is independent of the inverse gap: ||A|| = ||S/2|| is
+    // strictly below (alpha+1)/(2*alpha).  Store its outward p-bit dyadic cap
+    // so tensor composition can propagate the actual forward error.
+    const BigUInt one = BigUInt::power_of_two(parameters_.precision);
+    const BigUInt norm_numerator = BigUInt::multiply_schoolbook(
+        one, alpha_plus_one);
+    BigUInt norm_denominator = alpha_units;
+    norm_denominator <<= 1U;
+    local.source_map_norm_upper_units = ceil_div_big(
+        norm_numerator, norm_denominator);
+    local.source_map_norm_certificate_holds =
+        local.source_map_norm_upper_units <= one;
+
+    BigUInt sixteen_p = size_as_big(parameters_.precision);
+    sixteen_p.multiply_small(16U);
+    local.source_error_implies_16p = local.a_error.units <= sixteen_p;
     local.tape_head_move_bound = checked_add(
         checked_multiply(
             checked_multiply(16U,
@@ -537,8 +705,16 @@ std::vector<FixedComplex> GaussianResampler1D::apply_A(
         checked_multiply(8U, parameters_.source, "A tape bound overflow"),
         "A tape bound overflow");
     local.tape_bound_holds = local.tape_head_moves <= local.tape_head_move_bound;
-    local.all_outputs_in_unit_disk = true;
-    if (!local.tape_bound_holds) {
+    local.complete_tape_cost_certificate_holds = local.tape_bound_holds;
+    local.all_outputs_in_unit_disk = std::all_of(
+        output.begin(), output.end(), [&](const FixedComplex& value) {
+            return value.is_in_closed_unit_disk(backend_, counters_);
+        });
+    if (!local.tape_bound_holds ||
+        !local.source_error_certificate_holds ||
+        !local.source_map_norm_certificate_holds ||
+        !local.source_error_implies_16p ||
+        !local.all_outputs_in_unit_disk) {
         throw std::logic_error("Gaussian A tape certificate failed: " + local.summary());
     }
     if (trace != nullptr) {
@@ -651,6 +827,7 @@ std::vector<FixedComplex> GaussianResampler1D::apply_D0(
     const BigUInt alpha_square = BigUInt::multiply_schoolbook(
         size_as_big(parameters_.alpha), size_as_big(parameters_.alpha));
     const std::size_t sigma = parameters_.gamma() - 2U;
+    trace.diagonal_weight_certificate_holds = true;
     std::vector<FixedComplex> output;
     output.reserve(parameters_.source);
     for (std::size_t ell = 0U; ell < parameters_.source; ++ell) {
@@ -673,6 +850,18 @@ std::vector<FixedComplex> GaussianResampler1D::apply_D0(
             absorb_exp_trace(trace, exp_trace);
             diagonal_weight_cache_.emplace(numerator, weight);
         }
+        if (weight.imag_scaled().sign() != 0 ||
+            weight.real_scaled().sign() < 0) {
+            throw std::logic_error(
+                "certified Gaussian diagonal weight is not nonnegative real");
+        }
+        trace.maximum_diagonal_weight_units = std::max(
+            trace.maximum_diagonal_weight_units,
+            weight.real_scaled().magnitude());
+        // Lemma 2.14's executable trace certifies a strict <2 ULP error.
+        // Cached entries were admitted only through the same evaluator.
+        trace.maximum_diagonal_weight_error_units = std::max(
+            trace.maximum_diagonal_weight_error_units, BigUInt(2U));
         output.push_back(weight.multiply_round(input[ell], backend_, counters_));
         ++trace.gaussian_weights;
         ++trace.complex_products;
@@ -760,22 +949,119 @@ std::vector<FixedComplex> GaussianResampler1D::apply_B(
     local.source_tail_certificate_holds = true;
     local.inverse_tail_certificate_holds = true;
     local.neumann_tail_certificate_holds = true;
-    local.e_error = strict_units((parameters_.precision + 2U) / 3U);
     BigUInt p_square = BigUInt::multiply_schoolbook(
         size_as_big(parameters_.precision), size_as_big(parameters_.precision));
-    BigUInt j_units = p_square;
-    j_units.multiply_small(3U);
-    j_units = ceil_ratio_big(j_units, BigUInt(4U)) == 0U
-                  ? BigUInt{}
-                  : size_as_big(ceil_ratio_big(j_units, BigUInt(4U)));
-    local.j_error = strict_units(j_units);
-    local.d_error = strict_units(4U);
-    local.output_error = strict_units(p_square);
 
     std::vector<FixedComplex> stage = apply_Pt(input, local);
     stage = apply_C(stage, local);
-    stage = apply_J0(stage, local);
+
+    if (residual_inverse_ == nullptr) {
+        local.e_error = strict_units((parameters_.precision + 2U) / 3U);
+        BigUInt j_units = p_square;
+        j_units.multiply_small(3U);
+        j_units = ceil_ratio_big(j_units, BigUInt(4U)) == 0U
+                      ? BigUInt{}
+                      : size_as_big(ceil_ratio_big(j_units, BigUInt(4U)));
+        local.j_error = strict_units(j_units);
+        local.d_error = strict_units(4U);
+        local.output_error = strict_units(p_square);
+        stage = apply_J0(stage, local);
+    } else {
+        local.residual_inverse_used = true;
+        local.neumann_tail_certificate_holds = false;
+        NormalizedInverseCertificate inverse_certificate =
+            residual_inverse_->solve(
+                stage,
+                residual_options_->inverse_radius_budget_units,
+                residual_options_->maximum_neumann_terms);
+        local.normalized_inverse = inverse_certificate;
+        local.inverse_solution_certificate_holds =
+            inverse_certificate.accepted &&
+            inverse_certificate.q_is_strictly_below_one;
+        local.inverse_tail_certificate_holds =
+            inverse_certificate.residual_postcondition_holds;
+        if (!local.inverse_solution_certificate_holds) {
+            throw std::logic_error(
+                "residual-certified Gaussian inverse rejected: " +
+                inverse_certificate.summary());
+        }
+
+        local.inverse_solution_error_units =
+            inverse_certificate.solution_error_units;
+        stage = inverse_certificate.candidate;
+        const FixedComplex zero(
+            parameters_.precision, SignedBigInt{}, SignedBigInt{});
+        for (auto& value : stage) {
+            value = value.half_add_round(zero, false, counters_);
+            local.half_candidate_norm_units = std::max(
+                local.half_candidate_norm_units,
+                coordinate_l1_units(value));
+        }
+        local.half_candidate_in_unit_disk = std::all_of(
+            stage.begin(), stage.end(), [&](const FixedComplex& value) {
+                return value.is_in_closed_unit_disk(backend_, counters_);
+            });
+        if (!local.half_candidate_in_unit_disk) {
+            throw std::logic_error(
+                "residual-certified J0 candidate escaped the unit disk");
+        }
+
+        // If x_hat encloses N^{-1}y with radius R, then rounding x_hat/2
+        // contributes <1 complex-L1 ULP.  Thus ceil(R/2)+1 is a strict
+        // integer upper bound for the complete J0 error.
+        local.half_inverse_error_units = ceil_div_big(
+            local.inverse_solution_error_units, BigUInt(2U));
+        local.half_inverse_error_units.add_small(1U);
+        local.e_error = strict_units(
+            inverse_certificate.matrix_error_units);
+        local.j_error = strict_units(local.half_inverse_error_units);
+    }
+
     stage = apply_D0(stage, local);
+
+    if (local.residual_inverse_used) {
+        const BigUInt one = BigUInt::power_of_two(parameters_.precision);
+        const BigUInt diagonal_upper =
+            local.maximum_diagonal_weight_units +
+            local.maximum_diagonal_weight_error_units;
+        local.diagonal_weight_certificate_holds =
+            local.diagonal_weight_certificate_holds && diagonal_upper <= one;
+        if (!local.diagonal_weight_certificate_holds) {
+            throw std::logic_error(
+                "Gaussian D0 weight interval is not contained in the unit disk");
+        }
+
+        // For exact diagonal d, certified approximation d_hat, exact J0 value
+        // x, and computed x_hat:
+        //
+        // |rho(d_hat*x_hat)-d*x|
+        //   <= |d| |x_hat-x| + |d_hat-d| |x_hat| + 2 ULP.
+        // The exact interval check above gives |d|<=1.  The exact disk scan on
+        // x_hat gives |x_hat|<=1, the coefficient error is <2 ULP, and one
+        // rounded complex product contributes <2 ULP.  Therefore D0 adds
+        // strictly less than four ULPs after propagating the J0 radius.
+        local.d_error = strict_units(4U);
+        BigUInt total_error = local.half_inverse_error_units;
+        total_error.add_small(4U);
+        local.output_error = strict_units(total_error);
+
+        // Exact operator norm certificate for
+        // B = P_s^{-1} D0 (1/2) N^{-1} C P_t.
+        BigUInt norm_numerator = BigUInt::multiply_schoolbook(
+            diagonal_upper, one);
+        BigUInt norm_denominator =
+            one - local.normalized_inverse.q_upper_units;
+        norm_denominator <<= 1U;
+        local.map_norm_upper_units = ceil_div_big(
+            norm_numerator, norm_denominator);
+        local.map_norm_certificate_holds =
+            local.map_norm_upper_units <= one;
+        if (!local.map_norm_certificate_holds) {
+            throw std::logic_error(
+                "residual-certified Gaussian B lacks a contraction certificate");
+        }
+    }
+
     stage = apply_Ps_inverse(stage, local);
 
     local.tape_head_move_bound = checked_add(
@@ -792,9 +1078,18 @@ std::vector<FixedComplex> GaussianResampler1D::apply_B(
     // Merge-sort permutations have their own exact counters and are charged by
     // the tp log t term.  The tape bound here covers the Gaussian strips and C.
     local.tape_bound_holds = local.tape_head_moves <= local.tape_head_move_bound;
-    local.all_outputs_in_unit_disk = true;
+    local.complete_tape_cost_certificate_holds =
+        local.tape_bound_holds && !local.residual_inverse_used;
+    local.all_outputs_in_unit_disk = std::all_of(
+        stage.begin(), stage.end(), [&](const FixedComplex& value) {
+            return value.is_in_closed_unit_disk(backend_, counters_);
+        });
     if (!local.tape_bound_holds) {
         throw std::logic_error("Gaussian B tape certificate failed: " + local.summary());
+    }
+    if (!local.all_outputs_in_unit_disk) {
+        throw std::logic_error(
+            "Gaussian B output escaped the closed unit disk: " + local.summary());
     }
     if (trace != nullptr) {
         *trace = local;

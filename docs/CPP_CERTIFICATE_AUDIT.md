@@ -7,6 +7,11 @@ Scope: `include/pnm/normalized_inverse.hpp`,
 `src/gaussian_resampling.cpp`, and
 `tests/test_certified_normalized_inverse.cpp`.
 
+This local component audit has been updated for the v0.3 prepared-solver
+refactor.  Separate documents and replay gates cover the later complete `B`,
+tensor, and reduced Section-5 composition; they are not silently imported into
+the normalized-inverse proof below.
+
 This is a source audit of the finite C++ component, not a formal program proof.
 The multiplication backend and `CertifiedRealExponential`'s already documented
 integer interval contract are trusted dependencies.  No claim about the full
@@ -293,7 +298,7 @@ Executed in a WSL2 GNU 11.4.0 Debug build with AddressSanitizer and
 UndefinedBehaviorSanitizer enabled:
 
 ```text
-certified normalized inverse: 9/9 test groups passed
+certified normalized inverse: 10/10 test groups passed
 legacy C++ suite: 27/27 test groups passed
 ```
 
@@ -322,17 +327,21 @@ Coverage still needing improvement:
 
 ## Nonclaim limitations, not correctness defects
 
-- The certificate covers only the normalized one-dimensional inverse.  It does
-  not certify `D`, `C`, permutations, tensorization, DFTs, Section 5 scaling,
-  or integer reconstruction.
+- This certificate object covers only the normalized one-dimensional inverse.
+  The separate complete-map theorem, C++ trace, and 448-bit Arb replay certify
+  the finite `D`, `C`, permutation and tensor composition; the reduced
+  Section-5 path separately checks its exact DFT/scaling/reconstruction ledger.
+  None of those finite gates is a uniform source-level theorem.
 - The live record is not cryptographically authenticated and its public fields
   are mutable.  This audit concerns a record returned directly by the checked
   call, not hostile post-return serialization.
 - A custom faulty `MultiplicationBackend`, allocator failure, data race on a
   shared counter/backend, or a defect in the certified exponential dependency
   is outside this local proof boundary.
-- Candidate precomputation is repeated by each `solve()` call.  Amortized
-  preprocessing is a future performance obligation.
+- The ordinary-band factorization, boundary solves, and Woodbury core are
+  prepared once per normalized-inverse object and reused across right-hand
+  sides.  Exact setup/per-RHS/reuse counters are regression-tested.  Uniform
+  amortization over a complete asymptotic recursive level remains open.
 - Operation counts are scalar-operation diagnostics, not a measured or proved
   bit-complexity theorem.
 

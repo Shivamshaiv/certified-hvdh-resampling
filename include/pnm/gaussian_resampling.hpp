@@ -1,10 +1,13 @@
 #pragma once
 
 #include "pnm/complex_tensor.hpp"
+#include "pnm/normalized_inverse.hpp"
 #include "pnm/real_exp.hpp"
 
 #include <cstddef>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +20,17 @@ struct GaussianParameters {
     std::size_t precision = 0U;
 
     [[nodiscard]] std::size_t gamma() const;
+};
+
+// Section 4.4.2 residual-certified replacement for the published truncated
+// Neumann construction of J_0.  The radius is measured in complex L1 ULPs at
+// precision p.  A zero radius is permitted as an explicit rejection test, but
+// apply_B then succeeds only if the exact residual certificate actually meets
+// that budget.
+struct ResidualGaussianInverseOptions {
+    std::size_t band_width = 0U;
+    BigUInt inverse_radius_budget_units;
+    std::size_t maximum_neumann_terms = 128U;
 };
 
 struct GaussianMapTrace {
@@ -35,10 +49,36 @@ struct GaussianMapTrace {
     std::size_t maximum_exp_temporary_bits = 0U;
     bool parameter_certificate_holds = false;
     bool source_tail_certificate_holds = false;
+    bool source_term_count_certificate_holds = false;
+    bool source_exponential_certificates_hold = false;
+    bool source_error_certificate_holds = false;
+    bool source_map_norm_certificate_holds = false;
+    bool source_error_implies_16p = false;
     bool inverse_tail_certificate_holds = false;
     bool neumann_tail_certificate_holds = false;
+    bool residual_inverse_used = false;
+    bool inverse_solution_certificate_holds = false;
+    bool half_candidate_in_unit_disk = false;
+    bool diagonal_weight_certificate_holds = false;
+    bool map_norm_certificate_holds = false;
     bool tape_bound_holds = false;
+    // `tape_bound_holds` covers the literal Gaussian strip/permutation path.
+    // This stronger bit is false when the residual solver's setup, solve, and
+    // verification work has not yet been refined to the multitape ledger.
+    bool complete_tape_cost_certificate_holds = false;
     bool all_outputs_in_unit_disk = false;
+    std::size_t maximum_source_retained_terms = 0U;
+    BigUInt maximum_source_coefficient_error_units;
+    BigUInt maximum_source_product_rounding_error_units;
+    BigUInt source_tail_error_units;
+    BigUInt source_map_norm_upper_units;
+    BigUInt inverse_solution_error_units;
+    BigUInt half_inverse_error_units;
+    BigUInt half_candidate_norm_units;
+    BigUInt maximum_diagonal_weight_units;
+    BigUInt maximum_diagonal_weight_error_units;
+    BigUInt map_norm_upper_units;
+    NormalizedInverseCertificate normalized_inverse;
     ErrorBound a_error = ErrorBound::exact_zero();
     ErrorBound e_error = ErrorBound::exact_zero();
     ErrorBound j_error = ErrorBound::exact_zero();
@@ -56,6 +96,15 @@ struct GaussianMapTrace {
 class GaussianResampler1D {
 public:
     GaussianResampler1D(GaussianParameters parameters,
+                        const MultiplicationBackend& backend,
+                        CostCounters* counters = nullptr);
+
+    // Constructs the same A and B maps, but replaces J_0 by the prepared,
+    // residual-certified normalized inverse.  This overload accepts the
+    // relaxed Lemma-4.6 gap alpha^2 (t-s) >= s while retaining the remaining
+    // finite fixed-point hypotheses needed by the complete Gaussian map.
+    GaussianResampler1D(GaussianParameters parameters,
+                        ResidualGaussianInverseOptions residual_options,
                         const MultiplicationBackend& backend,
                         CostCounters* counters = nullptr);
 
@@ -84,6 +133,7 @@ public:
         GaussianMapTrace* trace = nullptr);
 
 private:
+    void initialize_index_plan();
     [[nodiscard]] std::vector<FixedComplex> apply_E(
         const std::vector<FixedComplex>& input,
         GaussianMapTrace& trace);
@@ -112,6 +162,14 @@ private:
     std::map<BigUInt, FixedComplex> source_weight_cache_;
     std::map<BigUInt, FixedComplex> inverse_weight_cache_;
     std::map<BigUInt, FixedComplex> diagonal_weight_cache_;
+    std::optional<ResidualGaussianInverseOptions> residual_options_;
+    std::unique_ptr<ResidualCertifiedNormalizedInverse> residual_inverse_;
+};
+
+struct ResidualGaussianTensorOptions {
+    std::vector<std::size_t> band_widths;
+    BigUInt inverse_radius_budget_units;
+    std::size_t maximum_neumann_terms = 128U;
 };
 
 struct GaussianTensorTrace {
@@ -126,6 +184,8 @@ struct GaussianTensorTrace {
     std::size_t layout_move_bound = 0U;
     bool layout_bound_holds = false;
     bool all_axis_certificates_hold = false;
+    bool residual_inverse_used = false;
+    bool composed_error_certificate_holds = false;
     bool all_outputs_in_unit_disk = false;
     ErrorBound output_error = ErrorBound::exact_zero();
     std::vector<GaussianMapTrace> axes;
@@ -146,6 +206,14 @@ public:
                             const MultiplicationBackend& backend,
                             CostCounters* counters = nullptr);
 
+    GaussianTensorResampler(std::vector<std::size_t> source_shape,
+                            std::vector<std::size_t> target_shape,
+                            std::size_t alpha,
+                            std::size_t precision,
+                            ResidualGaussianTensorOptions residual_options,
+                            const MultiplicationBackend& backend,
+                            CostCounters* counters = nullptr);
+
     [[nodiscard]] std::size_t gamma() const;
 
     [[nodiscard]] ComplexTensor apply_A(
@@ -163,6 +231,8 @@ private:
     std::size_t precision_;
     const MultiplicationBackend& backend_;
     CostCounters* counters_;
+    std::optional<ResidualGaussianTensorOptions> residual_options_;
+    std::vector<std::unique_ptr<GaussianResampler1D>> axis_resamplers_;
 };
 
 }  // namespace pnm

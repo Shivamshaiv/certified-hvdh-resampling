@@ -8,7 +8,8 @@ solution, while outward-rounded interval arithmetic certifies the residual for
 the full (untruncated) resampling operator.  The follow-up audit also covers the
 HvH-specific proof that the ordinary band and Woodbury core are uniformly
 strictly row diagonally dominant, hence admit exact no-pivot LU and textbook
-finite-precision stability bounds.
+finite-precision stability bounds, and the finite accepted composition through
+a reduced relaxed Proposition-5.4 exact integer multiplication path.
 **Audit status:** `KNOWN` for statements about cited prior art; `PROVED` only for
 mathematical statements proved in this repository; `COMPUTATIONALLY VERIFIED`
 only for finite runs recorded by the implementation; all priority conclusions
@@ -54,10 +55,14 @@ It remains indefensible to say without qualification that the work resolves all
 of \S4.4.2 or Harvey's printed LU-stability problem.  The current theorem is for
 the ordinary-band-plus-boundary-Woodbury realization, not a direct finite-
 precision factorization of the full dense (N); and the source-level fixed-point/
-ball guard coefficient, rounded construction of the core, and end-to-end
-resampling error budget remain open.  Independently, the directed residual
-still makes every accepted finite result rigorous even if the candidate
-computation is unexpectedly inaccurate.
+ball guard coefficient, rounded construction of the core, uniform retry/cost
+analysis, relaxed prime selection, and recursive recurrence closure remain
+open.  The complete finite accepted path now propagates its certified radius
+through the one-dimensional map, tensorization and reduced Propositions
+5.2--5.4, but this profile is explicitly `theorem_profile=false` and does not
+establish an asymptotic branch.  Independently, the directed residual still
+makes every accepted finite result rigorous even if the candidate computation
+is unexpectedly inaccurate.
 
 ## Precise candidate and proof boundary
 
@@ -67,7 +72,9 @@ For the normalized HvH resampling system write
 N=I+E,\qquad \theta=t/s-1,
 \]
 
-under the published regime \(\alpha^2\theta\geq 1\).  HvH Lemma 4.6 supplies
+under the published strict regime \(\alpha^2\theta>1\).  The repository also
+records a separately proved endpoint extension at equality by checking the
+same outward `q<1` inequality directly.  HvH Lemma 4.6 supplies
 
 \[
 \lVert E\rVert_\infty < q
@@ -233,6 +240,11 @@ paths alone, but it remains finite testing rather than a source-semantics proof.
 | Explicit tail from the HvH Gaussian entries sufficient to certify the *full* operator after a banded candidate solve | `PROVED` in the repository derivation; no matching inspected source | Plausible narrow contribution.  It is a specialization/application, not a new generic residual theorem. |
 | HvH-specific banded/Woodbury candidate treated as untrusted and accepted only by a directed-ball full-operator residual | No matching inspected source | Plausible narrow integration novelty, subject to wider expert/database search. |
 | Sparse finite-parameter certificate artifact with a separately coded checker | COMPUTATIONALLY VERIFIED on the reported 90/90 grid; no matching inspected source | Stores \(s(2w+1)\) retained entries and scans sparse residual rows.  “Independent” must still be qualified while the arithmetic backend is shared. |
+| Accepted relaxed inverse composed through the complete \(B\) map, tensorization and reduced Propositions 5.2--5.4 | `COMPUTATIONALLY VERIFIED` through 144-bit operands; no matching inspected public artifact | Plausible integration-level artifact novelty.  The fixed profile reports `theorem_profile=false`; it is neither a uniform theorem nor a recursive \(O(n\log n)\) branch. |
+| Guarded finite Section-5 self-recursion with one accepted strict child | `COMPUTATIONALLY VERIFIED` at 800x797 -> 336x336 bits | This makes the artifact more faithful, but recursion is intrinsic to the published algorithm and is not itself a novelty claim. The route is fixed, finite, and `theorem_profile=false`. |
+| \(K=1728\), \(d=1729\), \(n_0=2^{1729^{12}}\), \(\rho=3456/3457<4999/5000\), and \(C=\max(B,5000A)\) | `KNOWN`, not new | HvH Corollary 5.5 and the proof of Theorem 1.1. |
+| Numeric \(A=2053\,2^{4096}\) from the supplied `PNM-TM-v1` report | Arithmetic verified; ledger/source theorem `UNVERIFIED` | The named commit and explicit-A bundle are unavailable.  The number is a conditional macro envelope, not an unconditional source or compiled-program constant. |
+| Exact-contraction closure \(C\geq\max(B,3457A)\) | `KNOWN` recurrence plus elementary algebra | Tighter than the report's \(5000A\) by factor \(5000/3457\), but not a new algorithm or global constant; \(B\) remains unevaluated. |
 
 ## Strongest counterevidence to broad priority claims
 
@@ -252,10 +264,20 @@ conditioning subproblem for one explicit boundary-Woodbury realization.
 ### Public Gaussian-resampling code exists
 
 The public `mackeper/integer-multiplication` repository contains
-`src/gaussian_resampling.cpp`.  At the audited master commit it uses ordinary
-complex floating point, a hard-coded truncation parameter, and dense matrix
-storage; it is not a certified implementation.  It nevertheless defeats any
-claim to be the first public code touching HvH Gaussian resampling.
+`src/gaussian_resampling.cpp`.  At immutable commit
+[`09f2abd36ac4a0e2cbd066d238db7c16b53a5832`](https://github.com/mackeper/integer-multiplication/tree/09f2abd36ac4a0e2cbd066d238db7c16b53a5832),
+the source overwrites the computed truncation by `m=10` and later overwrites
+`(s,t,a,p)` by `(10,13,2,100)`.  The nominal HVDH path applies its
+Agarwal--Cooley/Gaussian experiment only to the first operand and then uses an
+ordinary radix-two complex DFT convolution; the GMP equality assertion for the
+HVDH output is commented out.  The repository's own `pdfs/` directory includes
+reports named `DD2467_report_far_from_done.pdf` and
+`DD2467_where_I_got_stuck.pdf`.
+
+This is decisive counterevidence to “first attempt” and “first public code.”
+It is not a faithful end-to-end implementation or a certified computation, so
+it does not defeat the narrower normalized-operator, full-tail residual
+certificate or reduced relaxed accepted-path distinction.
 
 ### Verification and structure are mature fields
 
@@ -292,6 +314,90 @@ interval-arithmetic FFT multiplier.  The TCHES 2025 Nussbaumer artifact is an
 optimized, reproducible exact-polynomial-multiplication implementation.
 Therefore neither “first rigorous FFT multiplier” nor “first optimized
 Nussbaumer artifact” is defensible.
+
+### The recurrence constants and optimization directions are prior art
+
+The exact primary-source boundary matters here.  HvH Corollary 5.5 gives
+
+\[
+ \mathcal T(n)<\frac{1728}{d-1/2}\mathcal T(3rp)+O(1),
+ \qquad \mathcal T(n)=\frac{M(n)}{n\log n}.
+\]
+
+The proof of Theorem 1.1 then introduces an unspecified absolute \(A>0\),
+chooses \(d=1729\) and \(n_0=2^{1729^{12}}\), relaxes
+
+\[
+ \frac{1728}{1729-1/2}=\frac{3456}{3457}
+ <\frac{4999}{5000},
+\]
+
+and sets \(C=\max(B,5000A)\).  Thus 1728, 1729, the threshold, both
+contraction fractions and the factor 5000 are inherited.  Section 5.4 already
+outlines seven improvements reducing 1728 to \(8+\varepsilon\), including
+larger chunks, tighter Kronecker packing, reuse of the fixed Bluestein
+multiplicand, closer primes, a more flexible transform length, Gaussian
+integers and a Crandall--Fagin modular route.  Those directions are not new;
+turning them into a finite, source-refined ledger remains open.
+
+The all-at-once multidimensional-transform requirement is likewise explicit in
+HvH Remark 3.6.  Remark 3.7 supplies an alternative of the same asymptotic
+complexity, grounded in classical Nussbaumer--Quandalle polynomial transforms.
+An implementation can be new as a reproducible integration artifact, but not
+as the invention of multidimensional or Nussbaumer transforms.
+
+The dated survey also inspected Harvey's official FAQ and code page, van der
+Hoeven's publication list through 2026, forward-citation/full-text searches,
+GitHub and GitLab repository searches, and the closest 2024 exposition by
+Bhaskar Goyal.  No complete faithful certified full-HvH implementation or
+numeric Corollary-5.5 primitive ledger was located.  This remains qualified
+negative evidence because private, unpublished and unindexed code cannot be
+excluded.
+
+### Supplied explicit-\(A\) report: arithmetic only, named source unavailable
+
+The supplied report names commit
+`6022d47f2843605b3ba036c541dc73f43e6c85e3` and an explicit-A bundle that are
+absent from this workspace, the supplied development bundle and the inspected
+public origin.  Consequently its test results, primitive-cap derivations and
+statement that sixteen release blockers remain are `UNVERIFIED`; the report
+does not enumerate those blockers, and this audit does not infer them.  The
+development bundle itself was verified as a complete bundle with head
+`efcf180808e95e7434e5969d66f625a3d6e97ab6`; it simply predates and does not
+contain the reported explicit-A object.
+full local record is
+[`EXTERNAL_EXPLICIT_A_AUDIT.md`](EXTERNAL_EXPLICIT_A_AUDIT.md).
+
+The report's displayed arithmetic checks:
+
+\[
+1152+768+2+128+1+1+1=2053,
+\qquad
+A=2053\,2^{4096}<2^{4108},
+\]
+
+and the contraction cross-product has margin 1543.  Conditional on all stated
+but uninspected `PNM-TM-v1` budgets, this would be a meaningful numeric
+macro-ledger replacement for Corollary 5.5's additive \(O(1)\).  It is not a
+source-level theorem, an optimized intrinsic constant, or a bound for the
+compiled C++ program.  The master envelope \(2^{4096}\), dyadic rounding,
+fixed Toom arity/threshold/exponents and grouping into 2053 are discretionary
+engineering envelopes.
+
+Retaining the exact paper contraction immediately improves the induction to
+
+\[
+ C\geq\max(B,3457A),
+\]
+
+rather than \(\max(B,5000A)\).  This uses
+\(1/(1-3456/3457)=3457\) and is elementary recurrence algebra, not a new
+multiplication algorithm.  More importantly, the report does not evaluate
+\(B=\max_{2\leq n<n_0}\mathcal T(n)\), so neither expression is a global
+numeric leading constant.  The safe dated novelty boundary is only: no prior
+inspected source replaced the additive \(O(1)\) in Corollary 5.5 by a named,
+replayable numeric primitive ledger.  The unavailable source prevents claiming
+that result for this report itself.
 
 ## Closest-art distinction
 
@@ -354,14 +460,39 @@ of the HvH Gaussian matrix.
 > This resolves the exact-breakdown and model-level conditioning/stability
 > subproblem of the LU route suggested in HvH \S4.4.2 for this particular
 > banded/Woodbury realization.  It does not supply an explicit guard constant
-> for the repository's source arithmetic or complete the end-to-end
-> multiplication error analysis.
+> for the repository's source arithmetic or complete a uniform/asymptotic
+> end-to-end multiplication error and cost analysis.
 
 > The method is a certified optional fast path: failure to certify triggers
 > greater precision or bandwidth, or the published Neumann fallback.
 
 > We did not locate this HvH-specific combination in the primary literature and
 > public implementations listed in our dated search record.
+
+For the newly composed finite path, the narrowest supportable wording is:
+
+> In a dated primary-literature and public-code search through 2026-08-14, we
+> located no earlier artifact that combines the specific normalized HvH
+> close-grid inverse, an outward full-operator Gaussian-tail/residual
+> certificate, and finite accepted composition through reduced
+> Proposition-5.4 exact integer reconstruction.  Our exercised relaxed profile
+> is computational evidence only: it reports `theorem_profile=false` and does
+> not establish uniform success, an asymptotically valid recursive parameter
+> family, recurrence closure or an implemented \(O(n\log n)\) branch.
+
+The separate 800x797-bit Neumann-profile witness really accepts one strictly
+smaller 336x336-bit Section-5 child.  It strengthens implementation fidelity,
+but must not be folded into the novelty sentence: the recursive architecture is
+published, and the fixed route does not prove a uniform recurrence.
+
+For the external constant report, use only:
+
+> The arithmetic \(A=2053\,2^{4096}\) is verified as a conditional macro-ledger
+> envelope under the report's stated `PNM-TM-v1` hypotheses.  Its named source
+> commit is unavailable, so the primitive caps, tests and source refinement are
+> unverified.  Using the exact inherited contraction tightens the induction
+> envelope from \(5000A\) to \(3457A\), while the base-range constant \(B\)
+> remains unevaluated.
 
 If the checker continues to use the same Arb/python-flint backend, use:
 
@@ -385,6 +516,7 @@ Even then the sentence is a priority assertion, not a mathematical theorem.
 
 - “the first implementation of Harvey--van der Hoeven multiplication”;
 - “the first implementation of HvH Gaussian resampling”;
+- “the first public attempt at HvH multiplication”;
 - “the first rigorous/verified NUFFT”;
 - “the first verified banded solver”;
 - “the first Woodbury interval solver”;
@@ -395,6 +527,9 @@ Even then the sentence is a priority assertion, not a mathematical theorem.
   boundary-Woodbury, textbook-model and source-level qualifications above;
 - “a practical \(O(n\log n)\) integer multiplier” before a complete multiplier
   and audited end-to-end complexity proof exist;
+- “the first explicit HvH constant,” “an unconditional compiled-program
+  constant,” or “the actual leading constant” for the unavailable
+  `2053*2^4096` report;
 - “independent verification” when generator and checker share the same
   implementation and arithmetic backend; or
 - any unqualified “world first,” “optimal,” or “best asymptotic complexity”
@@ -409,7 +544,10 @@ mathematical claims may now include uniform strict diagonal dominance and exact
 no-pivot existence for \(B,H\), plus the explicitly scoped model-level guard
 corollary.  Keep the implementation claim a finite-instance residual-certified
 fast path: arbitrary midpoint solver errors are harmless when the full-operator
-certificate passes.  Preserve failures and retain the Neumann fallback.
+certificate passes.  The reduced relaxed Proposition-5.4 path may be described
+as an end-to-end finite integration test, but not as a theorem profile, a
+recursive implementation, or an asymptotic branch.  Preserve failures and
+retain the Neumann fallback.
 
 ### NO-GO: stronger theorem or multiplier claim at present
 
@@ -433,10 +571,16 @@ independently proved and the software matches the model.
    is documented and the dense checker is consistently described as an
    independent formulation sharing Arb.  An MPFI/C-XSC/MPFR-directed or exact
    rational checker would strengthen the artifact but is not claimed here.
-4. **Open and scope-limiting:** interval uncertainty has not been propagated
-   through the complete resampling maps or the multiplication error budget.
-   This blocks a complete resampling or multiplier claim, not the local
-   normalized-inverse component.
+4. **Satisfied only for the declared finite reduced path:** CGI-P10--P12 and
+   CV8--CV9 propagate the accepted interval radius through the complete
+   one-dimensional map, tensorization and reduced Propositions 5.2--5.4 exact
+   reconstruction.  Uniform source-level error/cost bounds, retry termination,
+   relaxed prime selection, a uniform recursive parameter family and recurrence
+   closure remain open.  A separate finite Neumann-profile witness accepts one
+   strict nested Section-5 child, but does not close any of those obligations.
+   Thus this evidence supports the scoped finite
+   integration claim, not
+   a general resampling theorem or multiplier-complexity claim.
 5. **Satisfied on the declared finite grid:** the 90/90 record, adversarial
    candidates, tiny/invalid domains, \(2w\ge s\), fallback limits, even-\(s\)
    rounding, and multiple Woodbury widths are preserved.  More extreme
@@ -581,6 +725,48 @@ site:artifacts.iacr.org/tches/2025 Nussbaumer multiplication
 Nussbaumer convolution GPU implementation exact polynomial multiplication
 Nussbaumer polynomial multiplication optimized implementation artifact
 ```
+
+### Full recurrence, constants and post-2021 implementations
+
+```text
+"Harvey van der Hoeven" implementation exact constant Corollary 5.5
+"Integer multiplication in time O(n log n)" implementation code
+"Gaussian resampling" Harvey van der Hoeven implementation
+"1728/(d-1/2)" integer multiplication additive constant
+"2053" "2^4096" integer multiplication
+site:github.com "gaussian_resampling.cpp" Harvey multiplication
+site:gitlab.com Harvey van der Hoeven integer multiplication implementation
+Matthew Di Meglio Gaussian resampling FFT implementation
+Harvey van der Hoeven multidimensional Nussbaumer implementation
+Harvey van der Hoeven Corollary 5.5 3456/3457 4999/5000
+Harvey van der Hoeven explicit constants recurrence implementation 2022 2023 2024 2025 2026
+```
+
+For this follow-up, the audit also inspected the immutable public
+`mackeper/integer-multiplication` commit identified in the source matrix, the
+current Harvey code/FAQ pages, the current van der Hoeven publication list,
+GitHub repository results, GitLab project results, arXiv, publisher/DOI pages,
+and OpenAlex title/citation metadata.  An unauthenticated GitHub session did not
+provide exhaustive global code search, and Sourcegraph coverage was incomplete;
+those limitations are negative-evidence boundaries, not reasons to infer
+absence.  MathSciNet/zbMATH subscription searches, private repositories,
+unindexed code and direct author correspondence were not available in this
+audit.
+
+### Supplied explicit-additive-constant report
+
+```text
+"PNM-TM-v1" integer multiplication
+"2053*2^4096" multiplication
+"6022d47f2843605b3ba036c541dc73f43e6c85e3"
+"provable-nlogn-mul-explicit-A-v0.2.0"
+"3457A" Harvey van der Hoeven multiplication
+```
+
+The dated public-origin and workspace audit found the report but not its named
+commit or explicit-A bundle.  Only the arithmetic printed in the report was
+therefore checked; its primitive ledger and test claims were not independently
+auditable.
 
 ## Audit limitations
 
