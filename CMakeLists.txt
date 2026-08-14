@@ -15,6 +15,7 @@ add_library(pnm
     src/fixed_complex.cpp
     src/multiplier.cpp
     src/paper_constants.cpp
+    src/real_exp.cpp
     src/roots_of_unity.cpp
     src/signed_bigint.cpp
     src/synthetic_ring.cpp

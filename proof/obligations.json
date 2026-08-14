@@ -82,12 +82,15 @@
       "code": [
         "include/pnm/roots_of_unity.hpp",
         "src/roots_of_unity.cpp",
-        "docs/obligations/LEMMA_2_12.md"
+        "include/pnm/real_exp.hpp",
+        "src/real_exp.cpp",
+        "docs/obligations/LEMMA_2_12.md",
+        "docs/obligations/LEMMAS_2_13_2_14.md"
       ],
-      "correctness": "partial",
-      "complexity": "partial",
+      "correctness": "implemented",
+      "complexity": "implemented",
       "blocker": true,
-      "note": "Lemma 2.12 for the power-of-two roots needed in Section 3 is executable with nested-radical interval and guard-bit certificates. Real exponentials from Lemmas 2.13--2.14, needed for Gaussian weights, remain."
+      "note": "Power-of-two complex roots use nested-radical intervals. Real exponentials use Machin binary splitting, bit-burst Taylor product trees, outward intervals, and Newton reciprocal scaling; exact guard inequalities certify <2 ULP."
     },
     {
       "id": "S3-L32",

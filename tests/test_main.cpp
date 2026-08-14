@@ -6,6 +6,7 @@
 #include "pnm/multiplier.hpp"
 #include "pnm/paper_constants.hpp"
 #include "pnm/roots_of_unity.hpp"
+#include "pnm/real_exp.hpp"
 #include "pnm/signed_bigint.hpp"
 #include "pnm/synthetic_convolution.hpp"
 #include "pnm/synthetic_fft.hpp"
@@ -653,6 +654,57 @@ pnm::SyntheticRingElement make_synthetic_element(
 long double fixed_coordinate_to_long_double(const pnm::SignedBigInt& value,
                                             std::size_t precision) {
     return std::stold(value.to_decimal()) / std::ldexp(1.0L, static_cast<int>(precision));
+}
+
+
+void test_certified_real_exponentials() {
+    pnm::SchoolbookBackend backend;
+    pnm::CostCounters counters;
+    pnm::CertifiedRealExponential evaluator(backend, &counters);
+
+    pnm::PiIntervalTrace pi_trace;
+    const auto pi = evaluator.pi_interval(96U, &pi_trace);
+    PNM_CHECK(pi.valid());
+    PNM_CHECK(pi_trace.remainder_bounds_hold);
+    PNM_CHECK(pi_trace.machin_interval_positive);
+    PNM_CHECK(pi_trace.arctan_five_terms > pi_trace.arctan_239_terms);
+    PNM_CHECK(pi_trace.interval_width_units == pi.width_units());
+
+    constexpr std::size_t precision = 48U;
+    const long double scale = std::ldexp(1.0L, static_cast<int>(precision));
+    const long double pi_host = std::acos(-1.0L);
+    for (const std::uint64_t numerator : {1U, 2U, 10U, 64U}) {
+        pnm::RealExpTrace trace;
+        const auto value = evaluator.negative_pi_ratio(
+            pnm::BigUInt(numerator), pnm::BigUInt(5U), precision, &trace);
+        const long double observed = fixed_coordinate_to_long_double(
+            value.real_scaled(), precision);
+        const long double expected = std::exp(
+            -pi_host * static_cast<long double>(numerator) / 5.0L);
+        PNM_CHECK(std::abs(observed - expected) < 2.0L / scale);
+        PNM_CHECK(trace.interval_certificate_holds);
+        PNM_CHECK(trace.unit_disk_holds);
+        PNM_CHECK(trace.output_error.units == pnm::BigUInt(2U));
+        PNM_CHECK(value.imag_scaled().is_zero());
+    }
+
+    pnm::RealExpTrace positive_trace;
+    const auto positive = evaluator.positive_pi_ratio_scaled(
+        pnm::BigUInt(1U), pnm::BigUInt(5U), 4U, precision, &positive_trace);
+    const long double positive_observed = fixed_coordinate_to_long_double(
+        positive.real_scaled(), precision);
+    const long double positive_expected = std::exp(pi_host / 5.0L) / 16.0L;
+    PNM_CHECK(std::abs(positive_observed - positive_expected) < 2.0L / scale);
+    PNM_CHECK(positive_trace.positive_scaled);
+    PNM_CHECK(positive_trace.interval_certificate_holds);
+    PNM_CHECK(positive_trace.unit_disk_holds);
+
+    // The paper's j > kp shortcut is exact at the requested error scale.
+    pnm::RealExpTrace zero_trace;
+    const auto zero = evaluator.negative_pi_ratio(
+        pnm::BigUInt(10'000U), pnm::BigUInt(3U), precision, &zero_trace);
+    PNM_CHECK(zero.real_scaled().is_zero());
+    PNM_CHECK(zero_trace.zero_shortcut);
 }
 
 void test_power_of_two_root_tables() {
@@ -1410,6 +1462,7 @@ int main() {
         {"signed bigint", test_signed_bigint},
         {"fixed-complex Section 2 primitives", test_fixed_complex_section_2_primitives},
         {"certified power-of-two roots", test_power_of_two_root_tables},
+        {"certified real exponentials", test_certified_real_exponentials},
         {"complex convolution Proposition 3.5", test_complex_convolution_proposition_3_5},
         {"complex DFT Theorem 3.1", test_complex_dft_theorem_3_1},
         {"synthetic-ring Kronecker multiplication", test_synthetic_ring_kronecker},
