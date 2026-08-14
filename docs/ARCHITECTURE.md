@@ -71,7 +71,38 @@ its own counters.  The pointwise trace distinguishes the logical `4T/r` product
 budget from actual backend calls, which may be lower when a packed operand is
 zero.
 
-This is the first module that exposes the eventual recursive multiplication
-boundary in its Section 3 context.  The former multitape-transpose and fast-scaling dependencies are now executable.
-It does not yet close the theorem because Proposition 3.5, Bluestein, Gaussian
-resampling, Section 5, recursive dispatch, and the consolidated recurrence remain.
+This module exposes the eventual recursive multiplication boundary in its
+Section 3 context.  The multitape-transpose and fast-scaling dependencies are
+executable.  Proposition 3.5, Bluestein, the published Gaussian maps, and a
+reduced Section-5 reconstruction are also present, but recursive dispatch and
+the consolidated recurrence remain open.
+
+## Residual-certified Gaussian inverse
+
+The new normalized inverse has a deliberately split architecture:
+
+```text
+exact parameters and certified Gaussian entries
+                    |
+                    v
+     sparse circular band N_w = B + U V^T
+                    |
+          untrusted candidate generator
+        band LU -> 2w core -> Woodbury update
+                    |
+                    v
+ exact/directed residual against N_w + analytic tail
+                    |
+          accept only if radius <= budget
+```
+
+`B` is stored as an ordinary width-`w` band.  Only the first and last `w`
+boundary rows wrap, giving a rank-at-most-`2w` correction.  The Python path
+stores exactly `s(2w+1)` circular entries and the C++ verifier scans only the
+retained sparse rows.  The dense Arb matrix belongs solely to the independent
+validation oracle.
+
+The C++ checker uses integer units: entries, candidate norms, and final radii
+are at scale `2^-p`; raw retained residuals are at scale `2^-2p`.  Candidate
+provenance is irrelevant to acceptance.  The Python checker uses outward Arb
+balls and exact rational/dyadic upper endpoints for the same theorem.

@@ -51,6 +51,8 @@ struct GaussianMapTrace {
 // Proposition 4.7.  The input and output vectors use the same fixed precision
 // p.  The constructor verifies all integer hypotheses exactly, including
 //   alpha^4 (t-s) > p s.
+// Both public maps reject coordinates outside the closed unit disk; this is a
+// theorem precondition, not merely an output diagnostic.
 class GaussianResampler1D {
 public:
     GaussianResampler1D(GaussianParameters parameters,
@@ -59,6 +61,16 @@ public:
 
     [[nodiscard]] const GaussianParameters& parameters() const noexcept {
         return parameters_;
+    }
+
+    // Exact finite parameter plan used by C and by the normalized inverse.
+    // Exposing it makes the paper's ties-up nearest-integer convention
+    // independently regression-testable, including even source lengths.
+    [[nodiscard]] const std::vector<std::size_t>& nearest_quotients() const noexcept {
+        return nearest_quotient_;
+    }
+    [[nodiscard]] const std::vector<SignedBigInt>& centered_remainders() const noexcept {
+        return centered_remainder_;
     }
 
     // A = S/2 : C^s -> C^t.

@@ -3,6 +3,7 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -35,8 +36,55 @@ jobs:
           -DPNM_ENABLE_SANITIZERS=ON
       - name: Build
         run: cmake --build build --parallel 2
-      - name: Test
+      - name: Test C++ suites under ASan/UBSan
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1
-        run: ctest --test-dir build --output-on-failure
+        run: >-
+          ctest --test-dir build --output-on-failure
+          -R '^(pnm_tests|pnm_certified_normalized_inverse_tests)$'
+      - name: Test the ordinary multiplier oracle under ASan/UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: >-
+          python3 tests/oracle_test.py --binary build/pnm_mul
+          --cases 100 --max-bits 2048
+      - name: Test a bounded Section-5 sample under ASan/UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: >-
+          python3 tests/oracle_test.py --binary build/pnm_mul
+          --program-arg=--section5-toy --cases 6 --max-bits 144
+      - name: Exercise the replay emitter under ASan/UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ./build/pnm_certificate_replay > /dev/null
+
+  arb-certificates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build the exact C++ replay emitter
+        run: >-
+          cmake -S . -B build-arb -DCMAKE_BUILD_TYPE=Release
+          -DPNM_BUILD_TESTS=OFF &&
+          cmake --build build-arb --target pnm_certificate_replay --parallel 2
+      - name: Install the pinned certificate backend
+        run: python -m pip install --disable-pip-version-check -e .
+      - name: Run deterministic certificate tests
+        run: python -m unittest discover -s python/tests -p 'test_*.py' -v
+      - name: Run the independent 90-case dense-Arb validator
+        run: hvdh-cert-validate
+      - name: Exercise sparse structural scaling
+        run: hvdh-cert-benchmark
+      - name: Replay C++ certificates with independent Arb reconstruction
+        run: >-
+          python -m hvdh_cert.validate_cpp_certificate_replay
+          --binary build-arb/pnm_certificate_replay

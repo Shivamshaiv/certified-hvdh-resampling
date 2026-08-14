@@ -1,0 +1,645 @@
+\documentclass[11pt]{article}
+
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{hypothesis}[theorem]{Finite hypothesis}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\C}{\mathbb C}
+\newcommand{\N}{\mathcal N}
+\newcommand{\E}{\mathcal E}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert_{\infty}}
+\newcommand{\eps}{\varepsilon}
+
+\title{A Residual-Certified Gaussian Inverse for\\
+Harvey--van der Hoeven Resampling}
+\author{Shivam Patel}
+\date{14 August 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We isolate the normalized one-dimensional system in Section~4.2 of Harvey and
+van der Hoeven and prove a finite certificate for an arbitrary, untrusted
+approximate inverse.  The certificate combines their published contraction
+bound for \(\N=I+\E\), a sharper explicit Gaussian omitted-band bound, and a
+directed residual.  We also prove the exact circular-band/Woodbury algebra,
+uniform conditioning of its ordinary-band and dense-core systems, and its
+arithmetic-operation costs.  The result certifies a local inverse; it is not a
+proof of a complete resampling map, an implementation-refinement theorem, or
+an \(O(n\log n)\) integer-multiplication algorithm.
+\end{abstract}
+
+\section{Scope, status, and external dependencies}
+
+The words \emph{published}, \emph{proved}, \emph{computationally verified},
+and \emph{conjectured} have distinct meanings here.
+
+\begin{itemize}
+  \item \textbf{Published} refers to Harvey--van der Hoeven
+  \cite{HarveyVanDerHoeven2021}, especially Theorem~4.2, Lemma~4.6,
+  Proposition~4.7, and Section~4.4.2.
+  \item \textbf{Proved} refers to the conventional arguments written in this
+  document.  They are conditional on the explicitly cited published results,
+  but not on numerical experiments.
+  \item \textbf{Computationally verified} refers only to the finite parameter
+  grids recorded in the project claim ledger.  It is not a proof for all
+  parameters and is not formal verification of Python, C++, Arb, or FLINT.
+  \item \textbf{Conjectured} marks a missing uniform source-level or
+  complexity argument.  Nothing in this document is Lean verified.
+\end{itemize}
+
+For a vector \(u\in\C^s\), set
+\[
+  \norm{u}=\max_{0\leq \ell<s}|u_\ell|.
+\]
+For a matrix or linear map, \(\norm{A}\) is the induced row-sum norm.  All
+vector indices are reduced modulo \(s\), unless an ordinary matrix index is
+explicitly stated.  An ``outward upper bound'' is a representable number that
+has been proved, by directed arithmetic, to be at least the exact real
+quantity being bounded.
+
+\section{The normalized Harvey--van der Hoeven system}
+
+\begin{hypothesis}[Published inverse regime]\label{hyp:published}
+Let \(s,t\) be integers, let \(\alpha\) be real, and put
+\[
+  2\leq s<t,\qquad \gcd(s,t)=1,\qquad
+  \theta=\frac ts-1>0,
+  \qquad \alpha>0,
+  \qquad \alpha^2\theta\geq1.
+\]
+For literal use inside Proposition~4.7 of
+\cite{HarveyVanDerHoeven2021}, one additionally has \(p>100\),
+\(t<2^p\), and integer \(2\leq\alpha<\sqrt p\).  Those extra restrictions
+are not needed for the exact inverse statements below.
+\end{hypothesis}
+
+Let \([x]\) denote the nearest integer with the tie convention used in
+\cite{HarveyVanDerHoeven2021}, and define the periodic centered residues
+\[
+  \beta_\ell=\frac{t\ell}{s}-\left[\frac{t\ell}{s}\right]
+  \in[-\tfrac12,\tfrac12),
+  \qquad \beta_{\ell+s}=\beta_\ell.
+\]
+The row-deleted resampling matrix \(T'=CT\) and the diagonal map
+\(D=\operatorname{diag}(e^{\pi\alpha^2\beta_\ell^2})\) of Section~4.2
+satisfy
+\[
+  \N:=T'D=I+\E,
+\]
+where
+\begin{equation}\label{eq:E-action}
+ (\E u)_\ell
+ =\sum_{h\in\mathbb Z\setminus\{0\}}
+ a_{\ell,h}u_{\ell+h},
+ \qquad
+ a_{\ell,h}
+ =\exp\!\left(
+ -\pi\alpha^2
+ \left[
+   \left(\frac{th}{s}+\beta_\ell\right)^2
+   -\beta_{\ell+h}^2
+ \right]
+ \right).
+\end{equation}
+Every \(a_{\ell,h}\) is positive.  Absolute convergence follows from the
+quadratic Gaussian decay.
+
+\begin{proposition}[Published contraction and inverse bound]
+\label{prop:published-inverse}
+Under Hypothesis~\ref{hyp:published}, define
+\[
+ q_*=\frac{201}{100}
+       \exp\!\left(-\frac{\pi\alpha^2\theta}{2}\right).
+\]
+Harvey--van der Hoeven Lemma~4.6 gives
+\[
+ \norm{\E}<q_*<2^{-\alpha^2\theta}\leq\frac12.
+\]
+Consequently \(\N\) is invertible.  More generally, suppose a directed
+calculation certifies
+\[
+ \norm{\E}\leq\bar q<1.
+\]
+(The published estimate \(q_*\leq\bar q\) is one sufficient way to do so, but
+a direct retained-row-plus-tail calculation may be sharper.)  Then
+\begin{equation}\label{eq:N-inverse}
+ \norm{\N^{-1}}\leq\frac1{1-\bar q}.
+\end{equation}
+If the Woodbury conditioning bounds of Section~\ref{sec:woodbury} are to be
+used, the finite certificate must strengthen the last comparison to
+\(\bar q<1/2\).
+\end{proposition}
+
+\begin{proof}
+The estimate for \(\E\) is the cited published lemma.  The Neumann series
+\(\N^{-1}=I-\E+\E^2-\cdots\) converges in the induced norm, and summing its
+geometric norm majorant gives \eqref{eq:N-inverse}.
+\end{proof}
+
+The promised left inverse of the selected resampling system is
+\(D\N^{-1}C\), since
+\[
+ (D\N^{-1}C)T=D\N^{-1}T'
+ =D\N^{-1}\N D^{-1}=I.
+\]
+This document certifies only the action of \(\N^{-1}\).  Certification of
+\(D\), \(C\), the resampling tails, permutations, tensor products, and the
+final scaling is a separate composition obligation.
+
+\section{A sharp omitted-band bound}
+
+For an integer \(w\geq0\), define the exact truncated operator
+\begin{equation}\label{eq:Ew}
+ (\E_wu)_\ell
+ =\sum_{\substack{h\in\mathbb Z\setminus\{0\}\\|h|\leq w}}
+ a_{\ell,h}u_{\ell+h},
+ \qquad
+ \N_w=I+\E_w.
+\end{equation}
+The sum in \eqref{eq:Ew}, rather than one stored value per matrix coordinate,
+is the definition.  Thus it remains correct even if two displacements are
+congruent modulo \(s\).  The sparse circular-band representation below is used
+only under \(2w<s\).
+
+\begin{lemma}[Pointwise sharp displacement estimate]
+\label{lem:pointwise}
+For every \(h\ne0\) and every \(\ell\),
+\begin{equation}\label{eq:sharp-displacement}
+ \left(\frac{th}{s}+\beta_\ell\right)^2-\beta_{\ell+h}^2
+ \geq
+ (1+\theta)^2\left(|h|-\frac12\right)^2-\frac14.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Put \(a=t/s=1+\theta>1\) and \(n=|h|\geq1\).  Since both centered residues
+have absolute value at most \(1/2\),
+\[
+ |ah+\beta_\ell|\geq an-\frac12,
+ \qquad
+ \beta_{\ell+h}^2\leq\frac14.
+\]
+Moreover
+\[
+ (an-\tfrac12)^2-a^2(n-\tfrac12)^2
+ =(a-1)\left(an-\frac{a+1}{4}\right)\geq0.
+\]
+Combining the three inequalities proves \eqref{eq:sharp-displacement}.
+\end{proof}
+
+\begin{theorem}[Sharp omitted-tail certificate]
+\label{thm:sharp-tail}
+Let
+\[
+ c=\pi\alpha^2(1+\theta)^2.
+\]
+For every integer \(w\geq0\),
+\begin{equation}\label{eq:delta-sharp}
+ \norm{\E-\E_w}
+ \leq \delta_w^{\sharp}:=
+ \frac{
+ 2\exp\!\left(\pi\alpha^2/4-c(w+\tfrac12)^2\right)
+ }{
+ 1-\exp\!\left(-2c(w+\tfrac12)\right)
+ }.
+\end{equation}
+The denominator is strictly positive.  A directed computation may replace
+\(\delta_w^{\sharp}\) by any outward upper bound
+\(\overline\delta_w\geq\delta_w^{\sharp}\).
+\end{theorem}
+
+\begin{proof}
+Lemma~\ref{lem:pointwise} gives
+\[
+ a_{\ell,h}
+ \leq e^{\pi\alpha^2/4}
+       e^{-c(|h|-1/2)^2}.
+\]
+All weights are positive, so the row sum of the omitted matrix is bounded by
+the sum of these majorants over positive and negative displacements.  Write
+\(|h|=w+1+k\), \(k\geq0\).  Then
+\[
+ (w+\tfrac12+k)^2
+ \geq (w+\tfrac12)^2+2(w+\tfrac12)k.
+\]
+The resulting geometric series has ratio
+\(e^{-2c(w+1/2)}\), which lies strictly between zero and one, and summing it
+gives \eqref{eq:delta-sharp}.
+\end{proof}
+
+\begin{corollary}[Finite width and asymptotic width]
+\label{cor:width}
+Assume \(\alpha\geq2\) and \(w\geq1\).  Then
+\begin{equation}\label{eq:easy-tail}
+ \delta_w^{\sharp}
+ \leq
+ \frac{2e^{-\pi\alpha^2w(w+1)}}{1-e^{-12\pi}}.
+\end{equation}
+In particular, for an integer \(P\geq1\), the explicit condition
+\begin{equation}\label{eq:finite-width-condition}
+ \pi\alpha^2w(w+1)
+ \geq P\log 2+\log\!\left(\frac2{1-e^{-12\pi}}\right)
+\end{equation}
+implies \(\delta_w^{\sharp}\leq2^{-P}\).  The least width satisfying this
+condition is
+\[
+ w=O\!\left(1+\frac{\sqrt P}{\alpha}\right),
+\]
+uniformly for \(\theta>0\).
+\end{corollary}
+
+\begin{proof}
+Use \(c\geq\pi\alpha^2\).  The numerator exponent in
+\eqref{eq:delta-sharp} is at most
+\(-\pi\alpha^2w(w+1)\), and
+\(2c(w+1/2)\geq3\pi\alpha^2\geq12\pi\).  This proves
+\eqref{eq:easy-tail}; the remaining statements follow by taking logarithms.
+\end{proof}
+
+The condition \(2w<s\) is independent of the tail estimate.  If it fails,
+\eqref{eq:delta-sharp} remains valid, but the sparse Woodbury cost theorem does
+not apply.
+
+\section{The residual-to-solution theorem}
+
+The next result is deliberately independent of the method used to produce the
+candidate.  The candidate may come from LU, QR, a neural heuristic, a corrupted
+cache, or the zero vector.  Only the directed residual is trusted.
+
+\begin{theorem}[Residual-certified enclosure]
+\label{thm:residual}
+Assume Proposition~\ref{prop:published-inverse}.  Let \(y\in\C^s\) and
+\(x=\N^{-1}y\).  Let \(\widehat x,\widehat y\in\C^s\) and let
+\(\widehat\N_w\) be an approximate retained matrix.  Suppose nonnegative
+outward bounds satisfy
+\begin{align*}
+ r_0&\geq\norm{\widehat y-\widehat\N_w\widehat x},\\
+ \eta_y&\geq\norm{y-\widehat y},\\
+ \eta_N&\geq\norm{\N_w-\widehat\N_w},\\
+ \Delta_w&\geq\norm{\N-\N_w}.
+\end{align*}
+Define
+\begin{equation}\label{eq:rho}
+ \rho=r_0+\eta_y+(\eta_N+\Delta_w)\norm{\widehat x}.
+\end{equation}
+Then
+\begin{equation}\label{eq:solution-enclosure}
+ \boxed{
+ \norm{x-\widehat x}
+ \leq \frac{\rho}{1-\bar q}.}
+\end{equation}
+Consequently the coordinate disks centered at \(\widehat x_\ell\) with common
+radius \(\rho/(1-\bar q)\) contain the exact solution.
+\end{theorem}
+
+\begin{proof}
+Insert and subtract the approximate right-hand side and matrix:
+\begin{align*}
+ y-\N\widehat x
+ ={}&(\widehat y-\widehat\N_w\widehat x)
+ +(y-\widehat y)
+ +(\widehat\N_w-\N_w)\widehat x
+ +(\N_w-\N)\widehat x.
+\end{align*}
+The induced-norm triangle inequality gives
+\(\norm{y-\N\widehat x}\leq\rho\).  Since
+\(x-\widehat x=\N^{-1}(y-\N\widehat x)\), equation
+\eqref{eq:N-inverse} proves \eqref{eq:solution-enclosure}.
+\end{proof}
+
+\begin{corollary}[Exact retained data]
+If \(y\) and \(\N_w\) are represented exactly, or their interval arithmetic
+is already included in \(r_0\), one may set \(\eta_y=\eta_N=0\).  With
+\(\Delta_w=\overline\delta_w\), acceptance reduces to
+\[
+ \norm{x-\widehat x}
+ \leq
+ \frac{
+   r_0+\overline\delta_w\norm{\widehat x}
+ }{1-\bar q}.
+\]
+\end{corollary}
+
+\begin{remark}[Why a midpoint residual is insufficient]
+If entries of \(\N_w\) are balls, a residual against only their midpoints does
+not prove a residual for the exact matrix.  Either retain the explicit term
+\(\eta_N\norm{\widehat x}\) or evaluate the entire residual with directed
+balls.  The same rule applies to uncertainty in \(y\), \(q_*\), and the tail.
+\end{remark}
+
+\section{Circular band and Woodbury algebra}\label{sec:woodbury}
+
+Assume now that \(w\geq1\), \(2w<s\), and that a directed calculation
+certifies \(\norm{\E}\leq\bar q<1/2\).  There are no collisions among
+the retained displacements.  Let \(B\) be the ordinary banded matrix obtained
+from \(\N_w\) by deleting every entry that wraps around the top-right or
+bottom-left corner, and set
+\[
+ R=\N_w-B.
+\]
+Let
+\[
+ J=\{0,\ldots,w-1\}\cup\{s-w,\ldots,s-1\},
+ \qquad k=|J|=2w.
+\]
+Every nonzero row of \(R\) has index in \(J\).  Let
+\(U:\C^k\to\C^s\) be the coordinate injection onto these boundary rows and
+put \(V^T=U^TR\).  Then
+\begin{equation}\label{eq:wrap-factor}
+ R=UV^T,
+ \qquad \norm{U}=1,
+ \qquad \norm{V^T}=\norm{R}\leq\norm{\E_w}<\bar q.
+\end{equation}
+
+\begin{proposition}[Uniform Woodbury conditioning]
+\label{prop:woodbury-conditioning}
+With the preceding definitions:
+\begin{enumerate}
+  \item \(B\) is invertible and
+  \[
+    \norm{B^{-1}}\leq\frac1{1-\bar q}.
+  \]
+  \item For
+  \[
+    K=V^TB^{-1}U,
+    \qquad H=I_k+K,
+  \]
+  one has
+  \begin{equation}\label{eq:K-bound}
+    \norm{K}\leq\frac{\bar q}{1-\bar q}<1,
+    \qquad
+    \norm{H^{-1}}
+    \leq\frac{1-\bar q}{1-2\bar q}.
+  \end{equation}
+  \item Both \(B\) and \(H\) are strictly diagonally dominant by rows.  Their
+  exact no-pivot LU factorizations therefore exist.
+  \item The exact inverse is
+  \begin{equation}\label{eq:woodbury}
+   \N_w^{-1}=B^{-1}
+   -B^{-1}U H^{-1}V^TB^{-1}.
+  \end{equation}
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+The entries of \(\E\) are positive and \(\E_w\), \(B-I\), and \(R\) retain
+subsets of them.  Thus
+\[
+  \norm{B-I},\ \norm{R}\leq\norm{\E_w}\leq\norm{\E}\leq\bar q.
+\]
+The Neumann series proves the first assertion.  Equation
+\eqref{eq:wrap-factor} and submultiplicativity give
+\[
+ \norm{K}
+ \leq\norm{V^T}\norm{B^{-1}}\norm{U}
+ \leq\frac{\bar q}{1-\bar q}<1.
+\]
+Applying the Neumann series to \(H=I+K\) gives
+\[
+ \norm{H^{-1}}
+ \leq\frac1{1-\bar q/(1-\bar q)}
+ =\frac{1-\bar q}{1-2\bar q}.
+\]
+For \(B\), the diagonal is one and every off-diagonal row sum is less than
+\(\bar q<1\).  For \(H\),
+\(|1+K_{ii}|\geq1-|K_{ii}|\), while the remaining row sum is at most
+\(\norm{K}-|K_{ii}|<1-|K_{ii}|\).  Hence both matrices are strictly row
+diagonally dominant.  Every leading principal submatrix inherits strict row
+diagonal dominance, so every leading principal minor is nonzero and exact
+no-pivot elimination has no zero pivot.  Finally, multiplying the right side
+of \eqref{eq:woodbury} by \(B+UV^T\) proves the Woodbury identity.
+\end{proof}
+
+\begin{remark}[Textbook floating-point stability]
+Wilkinson's theorem, in the form of Higham
+\cite[Theorem~9.9]{Higham2002}, gives growth factor at most two for Gaussian
+elimination without pivoting on a row- or column-diagonally-dominant matrix.
+Higham's standard backward-error theorems
+\cite[Theorems~9.3--9.4 and equation~(9.17)]{Higham2002} then give polynomial,
+not exponential, loss in the matrix order.  Together with
+Proposition~\ref{prop:woodbury-conditioning}, this proves the following
+\emph{model-level} statement: in standard radix-two floating arithmetic,
+with correctly rounded input entries and a textbook no-pivot LU/solve,
+\(P=p+O(\log s+\log p)\) working bits suffice to make the candidate residual
+\(O(2^{-p})\) for unit-norm right-hand sides.  The hidden constant depends only
+on the fixed margin between \(\bar q\) and \(1/2\).
+
+This is not yet a source-level theorem for the project.  The project uses a
+specified fixed-point/ball representation, must include exponential-entry
+errors, constructs \(H\) from previously rounded solves, and must audit its
+actual band loops and triangular solves.  An explicit guard-bit coefficient
+for that implementation remains open; the final residual test remains the
+authoritative acceptance criterion.
+\end{remark}
+
+\section{Arithmetic cost under the sparse layout}
+
+\begin{theorem}[Exact arithmetic-operation count]
+\label{thm:cost}
+Assume \(2w<s\).  Once the \(O(sw)\) retained Gaussian entries have been
+constructed, an ordinary-band LU plus the Woodbury formula can be organized
+with
+\begin{align*}
+ \text{precomputation}&=O(sw^2+w^3),\\
+ \text{one right-hand side}&=O(sw+w^2),\\
+ \text{stored scalars}&=O(sw+w^2).
+\end{align*}
+The same asymptotic work suffices to evaluate the sparse directed residual in
+Theorem~\ref{thm:residual}; the infinite omitted part is charged through the
+scalar bound \(\overline\delta_w\), not a dense matrix scan.
+\end{theorem}
+
+\begin{proof}
+Factoring an \(s\)-by-\(s\) matrix of lower and upper bandwidth \(w\) costs
+\(O(sw^2)\) operations and stores \(O(sw)\) scalars.  Solve against the
+\(k=2w\) columns of \(U\) to form \(Z=B^{-1}U\); this costs \(O(ksw)=O(sw^2)\)
+and stores \(O(sw)\) scalars.  Forming \(H=I+V^TZ\) costs at most
+\(O(sw^2)\) naively (and less with the corner sparsity), and its dense
+factorization costs \(O(w^3)\).
+
+For one right-hand side, one band solve costs \(O(sw)\), the dense core solve
+costs \(O(w^2)\), and multiplication by \(Z\) costs \(O(sw)\).  Sparse
+matrix-vector multiplication by \(\N_w\) has \(O(sw)\) nonzeros.  These counts
+also prove the storage claim.
+\end{proof}
+
+\begin{corollary}[Conditional bit costs]
+Suppose a \(P\)-bit scalar multiplication or division costs
+\(O(P^{1+\eps_0})\) bit operations, entry construction has the same bound per
+retained Gaussian weight, and a tail budget \(2^{-p}\) is selected.  Under
+\(2w<s\), Corollary~\ref{cor:width} permits
+\[
+ w=O\!\left(1+\frac{\sqrt p}{\alpha}\right).
+\]
+With \(P=p+O(\log s+\log p)\), the formal targets are
+\begin{align*}
+ \text{precomputation}
+   &=O\!\left(\frac{sP^{2+\eps_0}}{\alpha^2}
+              +sP^{1+\eps_0}\right),\\
+ \text{one right-hand side}
+   &=O\!\left(\frac{sP^{3/2+\eps_0}}{\alpha}
+              +sP^{1+\eps_0}\right).
+\end{align*}
+These are conditional implementation targets, not measured wall time.  The
+precomputation must be amortized over tensor fibers with identical
+\((s,t,\alpha,w)\).
+\end{corollary}
+
+\section{Finite acceptance and failure semantics}
+
+\begin{hypothesis}[Finite certificate record]\label{hyp:finite-record}
+A successful local call records and checks all of the following:
+\begin{enumerate}
+  \item exact integers \(s,t,w,p,P\), an exact representation of \(\alpha\),
+  \(2\leq s<t<2^p\), \(\gcd(s,t)=1\), \(\alpha>0\),
+  \(\alpha^2\theta\geq1\), and \(2w<s\); literal use in the paper's
+  fixed-grid maps additionally checks their integer
+  \(2\leq\alpha<\sqrt p\) restriction;
+  \item an outward \(\bar q\) satisfying
+  \(\norm{\E}\leq\bar q<1/2\), either through the published \(q_*\) or a
+  separately proved direct row-sum/tail bound;
+  \item an outward \(\overline\delta_w\) satisfying
+  \(\delta_w^{\sharp}\leq\overline\delta_w\) and the allocated tail budget;
+  \item directed enclosures of every retained entry and the right-hand side;
+  \item a finite candidate \(\widehat x\), regardless of how it was produced;
+  \item the four bounds \(r_0,\eta_y,\eta_N,\Delta_w\) in
+  Theorem~\ref{thm:residual}, all evaluated outward;
+  \item a requested solution-radius budget \(\eps_{\rm solve}>0\), accepted
+  only if \(\rho/(1-\bar q)\leq\eps_{\rm solve}\); and
+  \item fixed caps on precision increases, width increases, time, and storage.
+\end{enumerate}
+If any comparison is undecidable at the current precision, if a midpoint
+factorization encounters a zero or nonfinite pivot, if \(2w\geq s\), or if the
+radius budget is missed, the fast attempt returns \emph{failure}; it does not
+weaken a strict inequality or silently accept a dense asymptotic cost.
+\end{hypothesis}
+
+\begin{proposition}[Whole-level fallback semantics]
+\label{prop:fallback}
+Suppose a complete published Harvey--van der Hoeven recursive level is
+available independently, including its own source and target lengths,
+\(\alpha\), precision, Proposition~4.7 Neumann solve, scaling, tensor maps,
+rounding budget, and downstream reconstruction.  Suppose further that every
+fast attempt is capped by a fixed constant multiple of the published level's
+time and storage bounds, and that a separate composition theorem proves that
+an accepted local radius is sufficient for every remaining fast-branch map and
+for final rounding.  Then the hybrid algorithm
+\begin{enumerate}
+  \item attempts the residual-certified fast branch;
+  \item accepts only under Hypothesis~\ref{hyp:finite-record}; and
+  \item on any failure discards the attempt and restarts the entire level with
+  the independent published parameters
+\end{enumerate}
+has the same worst-case asymptotic theorem as the published level, up to a
+constant factor.
+\end{proposition}
+
+\begin{proof}
+On success, Theorem~\ref{thm:residual} supplies the declared local enclosure,
+and the assumed composition theorem supplies correctness of the remaining
+level.  On failure, the work and storage already
+spent are at most a fixed multiple of the published level, after which the
+published level runs unchanged.  Thus failure adds only a constant factor.
+\end{proof}
+
+\begin{remark}[Invalid local fallback]
+The published Neumann complexity uses the stronger condition
+\(\theta>p/\alpha^4\).  A residual-certified LU attempt is intended for the
+relaxed regime \(\alpha^2\theta\geq1\).  Running the published Neumann loop on
+the same relaxed parameters is therefore not a theorem-preserving fallback.
+Nor may one change \(\alpha\) locally without rechecking scaling, precision,
+tensor errors, and final rounding.  The restart in
+Proposition~\ref{prop:fallback} is a whole-level restart.
+\end{remark}
+
+\section{Adversarial proof audit}
+
+The following checks are part of the theorem boundary, not optional
+implementation advice.
+
+\begin{enumerate}
+  \item \textbf{Modulo collisions.}  The analytic tail sums displacements, not
+  stored coordinates.  The sparse layout is claimed only for \(2w<s\).
+  \item \textbf{Tail sign.}  Positivity of all Gaussian weights makes deletion
+  monotone in the row-sum norm; no cancellation is used.
+  \item \textbf{Outward transcendental decisions.}  Neither \(q_*<1/2\) nor a
+  tail-budget comparison may be decided by ordinary binary floating point.
+  \item \textbf{Untrusted candidate.}  A zero or badly corrupted candidate
+  still satisfies Theorem~\ref{thm:residual}, but normally fails the requested
+  radius.  Candidate quality is never a premise silently inferred from LU.
+  \item \textbf{Matrix uncertainty.}  A midpoint-only residual is invalid
+  unless \(\eta_N\norm{\widehat x}\) is included separately.
+  \item \textbf{Woodbury orientation.}  The factorization uses the boundary-row
+  injection \(U\), so \(\norm{U}=1\) and \(\norm{V^T}\leq\bar q\).  An
+  arbitrary rank factorization would not justify \eqref{eq:K-bound}.
+  \item \textbf{Endpoint.}  The local inverse theorem permits
+  \(\alpha^2\theta=1\); the stronger Proposition~4.7 iteration-count
+  hypothesis is not imported accidentally.
+  \item \textbf{Dense escape.}  A dense certified solve is a valid local
+  correctness fallback, but its \(O(s^2)\) storage or \(O(s^3)\) work cannot be
+  charged to Theorem~\ref{thm:cost}.
+  \item \textbf{Retry cost.}  ``Increase precision until success'' has no
+  worst-case bound without a retry and work cap.
+  \item \textbf{Textbook versus source arithmetic.}  The model-level growth
+  factor argument does not prove the current C++ fixed-point loops or the
+  Python/Arb implementation.  A source-level backward-error and refinement audit is
+  still required.
+  \item \textbf{Composition.}  This inverse certificate does not yet include
+  \(D,C,P_s,P_t,S\), the DFT, tensor products, \(2^\gamma\) scaling, or exact
+  integer rounding.
+  \item \textbf{Global recurrence.}  No relaxed-prime-gap Section~5 recurrence,
+  finite cutoff, or end-to-end \(O(n\log n)\) theorem follows from this local
+  result.
+\end{enumerate}
+
+\section{Open obligations before an O(n log n) claim}
+
+The following are explicitly \textbf{not proved} here:
+
+\begin{enumerate}
+  \item a code-refinement theorem for directed Gaussian entries, sparse
+  banded LU, Woodbury setup, triangular solves, and the residual record;
+  \item an explicit guard-bit coefficient in the project's fixed-point model,
+  including construction of \(H\) from rounded solves;
+  \item composition of the local radius with the complete one-dimensional and
+  tensor resampling error ledgers;
+  \item a proof that the optimized branch's preprocessing is amortized over
+  enough right-hand sides at every recursive level;
+  \item a complete, independently executable published-level fallback;
+  \item the Section~5 parameter search with relaxed prime gaps, scaling
+  \(\gamma\), precision, memory, and exact final rounding;
+  \item closure of the multiplication recurrence, including every abandoned
+  attempt and every lower-order cost; and
+  \item any Lean verification or novelty claim.
+\end{enumerate}
+
+\begin{thebibliography}{9}
+
+\bibitem{HarveyVanDerHoeven2021}
+D. Harvey and J. van der Hoeven,
+\emph{Integer multiplication in time \(O(n\log n)\)},
+Annals of Mathematics \textbf{193} (2021), 563--617.
+\url{https://doi.org/10.4007/annals.2021.193.2.4}.
+
+\bibitem{Higham2002}
+N. J. Higham,
+\emph{Accuracy and Stability of Numerical Algorithms}, second edition,
+SIAM, Philadelphia, 2002; see Sections~9.3, 9.5, and 9.7.
+\url{https://doi.org/10.1137/1.9780898718027}.
+
+\end{thebibliography}
+
+\end{document}

@@ -56,7 +56,7 @@ def main() -> int:
         and (item["correctness"] != "complete" or item["complexity"] != "complete")
     ]
     print()
-    print(f"Open release blockers: {len(blockers)}")
+    print(f"Open full-multiplier blockers: {len(blockers)}")
 
     if errors:
         for error in errors:

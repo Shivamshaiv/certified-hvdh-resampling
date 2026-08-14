@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hvdh-cert"
+version = "0.2.0"
+description = "Residual-certified finite-parameter Gaussian resampling for Harvey--van der Hoeven multiplication"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "Shivam Patel"}]
+dependencies = ["python-flint==0.9.0"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.urls]
+Repository = "https://github.com/Shivamshaiv/certified-hvdh-resampling"
+Issues = "https://github.com/Shivamshaiv/certified-hvdh-resampling/issues"
+
+[project.scripts]
+hvdh-cert-demo = "hvdh_cert.gaussian_resampling:main"
+hvdh-cert-validate = "hvdh_cert.validate_normalized_banded_solve:main"
+hvdh-cert-benchmark = "hvdh_cert.benchmark_sparse_solver:main"
+
+[tool.setuptools]
+package-dir = {"" = "python"}
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["hvdh_cert*"]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]

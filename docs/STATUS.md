@@ -1,38 +1,103 @@
-# Project Status
+# Project status
 
-## Claim level
+Last audited: 2026-08-14
 
-**Sections 2--3 executable; Section 4 is next.**  The repository does not yet
-contain the complete Harvey--van der Hoeven multiplier, and no benchmark result
-from the current schoolbook CLI is evidence for an `O(n log n)` implementation.
-The scaling, synthetic-transform, complex-convolution, and all-at-once Bluestein
-paths through Theorem 3.1 are now executable with integer error and recursive-call
-certificates.
+## Public claim level
 
-## Completed or substantially implemented
+This release is a **certified finite-parameter Gaussian-inverse component**, not
+a complete practical `O(n log n)` multiplier.  The central mathematical result
+is conventionally proved; the C++ and Arb implementations are finite software
+evidence; no result is Lean verified.
 
-| Paper component | Code | Functional status | Complexity status |
-|---|---|---:|---:|
-| Fixed-grid representation and round-toward-zero | `FixedComplex`, `SignedBigInt` | tested | basic limb scan audited |
-| Lemma 2.1, half addition/subtraction | `FixedComplex::half_add_round` | tested | audited |
-| Lemma 2.2, scale and project | `FixedComplex::scale_and_project` | tested reference implementation | **pending fast sqrt/division audit** |
-| Lemma 2.4, multiplication in `C` | `FixedComplex::multiply_round` | tested | backend-parametric |
-| Lemma 2.5, multiplication in `C[y]/(y^r+1)` | `SyntheticRingElement::multiply_normalized_kronecker` | randomized against a naïve negacyclic oracle | at most four `M(3rp)` calls certified; linear-work coefficient pending |
-| Lemma 3.2, one-dimensional synthetic FFT | `synthetic_fft_normalized` | randomized against a direct exact transform for both signs | exact operation counts and `O(trp log t)` structure; absolute bit constants pending |
-| Proposition 3.3, multidimensional synthetic FFT | `synthetic_tensor_fft_normalized` | randomized against a direct multidimensional oracle | transform counts audited; multitape transpose/refinement pending |
-| Proposition 3.4, normalized convolution over `R` | `synthetic_tensor_convolution_normalized` | randomized against direct cyclic/negacyclic convolution | `4T/r` product budget and error certificate audited; inherits layout/scaling blockers |
-| Section 5 baseline contraction | `PaperConstants::verify_baseline` | exact certificate | audited |
-| Self-contained base multiplication | `SchoolbookBackend` | randomized | `O(n^2)` base case only |
+| Result | Status | Scope |
+|---|---|---|
+| Full-operator residual-to-solution enclosure | `PROVED` | Any candidate; exact hypotheses in the theorem package. |
+| Sharp omitted-Gaussian tail and explicit bandwidth rule | `PROVED` | One normalized dimension under the stated centered-residue convention. |
+| Ordinary band and Woodbury core are strictly row diagonally dominant | `PROVED` | Specific boundary-row split, positive weights, `2w<s`, outward `q<1/2`. |
+| Exact no-pivot LU exists for both systems | `PROVED` | Exact arithmetic only. |
+| `P=p+O(log s+log p)` guard overhead | `PROVED` in the standard textbook floating-point model | Not an explicit constant for the C++ fixed-point loops. |
+| Sparse Arb certificate and adaptive bounded retry driver | `COMPUTATIONALLY VERIFIED` | 22 deterministic tests; 90-case dense-Arb validation. |
+| Dependency-free C++ exact-integer residual certificate | `COMPUTATIONALLY VERIFIED` | Honest/adversarial candidates and even-`s` tie convention tested. |
+| Cross-language C++/Arb certificate replay | `COMPUTATIONALLY VERIFIED` | 4/4 exact records, 86/86 coefficients, private-table basis probes, and dense full-operator containment. |
+| Source-level uniform finite-precision guard coefficient | `CONJECTURED` | Explicit rounding refinement remains open. |
+| Composition into the complete relaxed-gap Gaussian map | `OPEN` | Must propagate `D`, permutations, tensor, DFT, and scaling errors. |
+| End-to-end recursive `O(n log n)` multiplier | `OPEN` | Prime selection, global error ledger, retry charging, and recurrence closure remain. |
 
-## Major blockers
+The authoritative result-by-result boundary is
+[`CLAIM_LEDGER.md`](CLAIM_LEDGER.md).  The broader inherited multiplier code is
+tracked separately by [`proof/obligations.json`](../proof/obligations.json).
 
-- Certified complex exponential kernels from Lemmas 2.12--2.14.
-- Gaussian resampling maps and stable inverse from Section 4.
-- Explicit prime-selection implementation and finite thresholds for Lemma 5.1.
-- End-to-end Section 5 parameter selection, convolution, reconstruction, and
-  recursive backend dispatch.
-- A completed code-level recurrence with every `O(1)` and `O(n log n)` constant
-  instantiated.
+## Executable certificate paths
 
-The authoritative, machine-readable list is
-[`proof/obligations.json`](../proof/obligations.json).
+### C++
+
+- `ResidualCertifiedNormalizedInverse` constructs a sparse retained operator.
+- Fixed-point banded LU and the rank-`2w` Woodbury correction are untrusted.
+- Verification uses exact `2p`-scale products, certified `<2 ULP` entry error,
+  a sharp infinite-tail bound, and outward integer division.
+- Relaxed Lemma-4.6 acceptance is separated from the stronger published
+  Neumann-fallback domain.
+- Public Gaussian `A`/`B` methods enforce the closed-unit-disk precondition.
+- Exact half-integers follow HvdH's `[x]=floor(x+1/2)` convention; the even-`s`
+  regression exists because an adversarial audit found and fixed a ties-down
+  defect before release.
+
+### Python/Arb
+
+- Candidate and residual paths store `s(2w+1)` circular-band entries, not a
+  dense matrix.
+- The adaptive driver has explicit precision, width, attempt, and work caps and
+  retains the complete failed-attempt ledger.
+- The dense 352-bit Arb checker is separately formulated and intentionally not
+  part of the sparse complexity claim.
+- Producer and checker share Arb/FLINT as an arithmetic trust dependency.
+
+## Current finite validation record
+
+- C++ release CTest matrix: 6/6 tests.
+- Legacy deterministic C++ groups: 27/27.
+- Dedicated normalized-inverse C++ groups: 9/9 after the even-`s`, multi-width,
+  width-zero, and `SIZE_MAX` hardening.
+- Ordinary Python-bigint multiplication oracle: 100 randomized cases plus edge
+  cases, up to 2048 bits.
+- Actual `--section5-toy` oracle: 50 randomized cases plus edge cases, at most
+  144 bits, always `theorem_profile=false`.
+- Python certificate tests: 22/22.
+- Dense-Arb adversarial validation: 90/90, zero containment or bound failures.
+- Cross-language C++/Arb replay: 4/4 exact records and 86/86 retained
+  coefficients at 384-bit Arb precision; solution-error units `1, 5, 6,
+  16065`.
+- Fresh ASan/UBSan bounded matrix on the release tree: both C++ targets, 115
+  ordinary-oracle products, 18 Section-5 toy products through 144 bits, and
+  the exact-record emitter passed with no diagnostic.  The attempted 62-product
+  instrumented toy oracle hit CTest's 1500-second timeout while progressing and
+  is explicitly not counted as a pass; the Release build covers all 62.
+
+## Broader inherited implementation
+
+The repository also contains substantial earlier work:
+
+- self-contained arbitrary-precision and fixed-grid arithmetic;
+- certified roots and real exponentials;
+- synthetic-ring Kronecker multiplication;
+- one- and multidimensional synthetic transforms;
+- complex convolution and the Bluestein reduction;
+- the published truncated-Neumann Gaussian maps;
+- reduced coprime transforms and a reduced Proposition-5.4 exact
+  reconstruction pipeline; and
+- exact checks of the baseline `d=1729` threshold and contraction fraction.
+
+This code is valuable scaffolding, but it does not remove the full-multiplier
+blockers printed by `python tools/proof_status.py`.
+
+## Highest-value open obligations
+
+1. Derive an explicit guard-bit coefficient for the actual C++/Arb entry,
+   band-LU, core-LU, Woodbury, and residual operations.
+2. Integrate the accepted inverse radius into the complete one-dimensional and
+   tensor Gaussian-map error ledger under the relaxed gap.
+3. Prove setup reuse and bounded retries at a complete recursive level.
+4. Instantiate prime selection and all finite Section-5 inequalities for a
+   non-toy profile.
+5. Close the global recurrence and exact-rounding proof before enabling any
+   end-to-end asymptotic claim.

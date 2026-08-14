@@ -399,7 +399,9 @@ GaussianResampler1D::GaussianResampler1D(
     std::size_t quotient = 0U;
     std::size_t remainder = 0U;
     for (std::size_t index = 0U; index < parameters_.source; ++index) {
-        const bool upper_half = remainder > parameters_.source - remainder;
+        // The paper fixes [x] = floor(x + 1/2): an exact half-integer is
+        // rounded upward, so its centered residue is -s/2, not +s/2.
+        const bool upper_half = remainder >= parameters_.source - remainder;
         if (upper_half) {
             nearest_quotient_[index] = checked_add(
                 quotient, 1U, "nearest quotient overflow");
@@ -431,6 +433,10 @@ std::vector<FixedComplex> GaussianResampler1D::apply_A(
     for (const auto& value : input) {
         if (value.precision() != parameters_.precision) {
             throw std::invalid_argument("Gaussian A precision mismatch");
+        }
+        if (!value.is_in_closed_unit_disk(backend_, counters_)) {
+            throw std::invalid_argument(
+                "Gaussian A input violates the closed-unit-disk theorem domain");
         }
     }
 
@@ -728,6 +734,10 @@ std::vector<FixedComplex> GaussianResampler1D::apply_B(
     for (const auto& value : input) {
         if (value.precision() != parameters_.precision) {
             throw std::invalid_argument("Gaussian B precision mismatch");
+        }
+        if (!value.is_in_closed_unit_disk(backend_, counters_)) {
+            throw std::invalid_argument(
+                "Gaussian B input violates the closed-unit-disk theorem domain");
         }
     }
 

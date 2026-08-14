@@ -1,12 +1,19 @@
 cff-version: 1.2.0
-message: "Please cite this software and the Harvey--van der Hoeven paper."
-title: "provable-nlogn-mul"
+message: "Please cite this software and the Harvey--van der Hoeven paper separately."
+title: "Certified HvH Resampling"
 type: software
 authors:
   - family-names: Patel
     given-names: Shivam
 license: MIT
-version: 0.1.0
+version: 0.2.0
+date-released: 2026-08-14
+repository-code: "https://github.com/Shivamshaiv/certified-hvdh-resampling"
+abstract: >-
+  A sparse residual-certified finite-parameter implementation of the
+  normalized Gaussian-resampling inverse used in Harvey--van der Hoeven
+  integer multiplication, with an untrusted banded--Woodbury candidate and
+  full-operator tail certification.
 preferred-citation:
   type: article
   title: "Integer multiplication in time O(n log n)"

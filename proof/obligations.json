@@ -178,7 +178,27 @@
       "correctness": "implemented",
       "complexity": "implemented",
       "blocker": true,
-      "note": "Literal sparse Gaussian strips, centered-residue exponents, truncated Neumann inverse, normalized diagonal, label-sort permutations, tensorized sequential layouts, dp^2 error, and all paper parameter/tail constants are executable."
+      "note": "Literal sparse Gaussian strips, ties-up centered-residue exponents, truncated Neumann inverse, normalized diagonal, label-sort permutations, tensorized sequential layouts, dp^2 error, and all paper parameter/tail constants are executable. Public A/B APIs enforce the closed-unit-disk input domain."
+    },
+    {
+      "id": "S4-CERT",
+      "title": "Residual-certified normalized Gaussian inverse fast path",
+      "paper": "Lemma 4.6 and Section 4.4.2; repository theorem package",
+      "code": [
+        "include/pnm/normalized_inverse.hpp",
+        "src/normalized_inverse.cpp",
+        "tests/test_certified_normalized_inverse.cpp",
+        "apps/pnm_certificate_replay.cpp",
+        "python/hvdh_cert/normalized_banded_solve.py",
+        "python/hvdh_cert/validate_normalized_banded_solve.py",
+        "python/hvdh_cert/validate_cpp_certificate_replay.py",
+        "paper/certified_gaussian_inverse.tex",
+        "docs/CLAIM_LEDGER.md"
+      ],
+      "correctness": "implemented",
+      "complexity": "partial",
+      "blocker": true,
+      "note": "Sparse banded/Woodbury candidates are untrusted and accepted only by a full-operator residual/tail certificate. Conventional proofs give strict diagonal dominance, exact no-pivot existence, and scalar-operation/storage bounds. An explicit source-level guard constant and composition into the complete Gaussian map remain open."
     },
     {
       "id": "S5-PARAM",
@@ -206,11 +226,16 @@
       "id": "S5-CONV",
       "title": "Coprime transform, convolution, and reconstruction",
       "paper": "Propositions 5.2--5.4",
-      "code": [],
-      "correctness": "pending",
-      "complexity": "pending",
+      "code": [
+        "include/pnm/coprime_transform.hpp",
+        "src/coprime_transform.cpp",
+        "include/pnm/integer_reduction.hpp",
+        "src/integer_reduction.cpp"
+      ],
+      "correctness": "implemented",
+      "complexity": "partial",
       "blocker": true,
-      "note": "Includes final <1/4 error and exact nearest-integer recovery."
+      "note": "An explicit reduced profile executes Propositions 5.2--5.4, certifies the <1/4 reconstruction radius, and is checked by deterministic and Python-bigint oracles. It is theorem_profile=false; the asymptotic paper profile and recurrence integration remain open."
     },
     {
       "id": "S5-REC",
@@ -228,11 +253,13 @@
       "id": "E2E",
       "title": "End-to-end recursive multiplier",
       "paper": "Theorem 1.1",
-      "code": [],
+      "code": [
+        "apps/pnm_mul.cpp"
+      ],
       "correctness": "pending",
       "complexity": "pending",
       "blocker": true,
-      "note": "Production CLI still selects the schoolbook base case."
+      "note": "The default production CLI selects the schoolbook base case. The explicit --section5-toy mode exercises only a reduced theorem_profile=false pipeline and hard-rejects operands above 144 bits."
     }
   ]
 }

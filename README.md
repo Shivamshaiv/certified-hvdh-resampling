@@ -1,146 +1,192 @@
-# provable-nlogn-mul
+# Certified HvH Resampling
 
-A research-grade, self-contained C++ implementation project for the unconditional
-Harvey--van der Hoeven integer-multiplication algorithm with target bit complexity
+This repository implements a narrowly scoped but rigorous fast path for the
+one-dimensional Gaussian-resampling inverse in Harvey and van der Hoeven's
+integer-multiplication algorithm.  A sparse circular-banded LU/Woodbury solve
+produces an **untrusted** candidate.  The candidate is accepted only after an
+exact-integer or outward-rounded Arb computation certifies its residual against
+the **full, untruncated** normalized Gaussian operator.
+
+The central guarantee is a posteriori.  If \(N=I+E\), \(N_w\) is the retained
+circular band, and \(\widehat x\) is any candidate, the checker establishes
 
 \[
-M(n)=O(n\log n).
+ \|\widehat x-N^{-1}y\|_\infty
+ \le
+ \frac{\|y-N_w\widehat x\|_\infty
+       +\Delta_w\|\widehat x\|_\infty}{1-q},
 \]
 
-The governing rule of this repository is **no theorem claim without a code-level
-proof ledger**.  The published algorithm says that every hidden constant is in
-principle effectively computable, but it deliberately does not optimize or fully
-spell out those constants.  This project turns that existence statement into an
-executable, auditable artifact.
+where \(q\) bounds \(\|E\|_\infty\) and the proved Gaussian tail
+\(\Delta_w\) bounds \(\|N-N_w\|_\infty\).  Correctness therefore does not
+trust the numerical LU factorization, its pivot behavior, or its operation
+counter.
 
-> **Current status: Milestone 0 foundation complete; early Milestone 1, not a
-> complete HvdH multiplier.**
->
-> `pnm_mul` currently uses the repository's self-contained schoolbook backend.
-> The fixed-point foundation, the critical Kronecker-substitution primitive
-> from Lemma 2.5, the one-dimensional synthetic FFT from Lemma 3.2, the
-> multidimensional tensor transform from Proposition 3.3, and the normalized
-> synthetic-ring convolution from Proposition 3.4 are executable.  The
-> complex-ring transfer and Bluestein layer, complex exponential kernels,
-> Gaussian resampling, prime selection, and the final recursive dispatcher
-> remain open proof obligations.  See
-> [`docs/STATUS.md`](docs/STATUS.md).
+## What is new here
 
-## Why the conservative baseline first
+The dated literature audit in
+[`docs/NOVELTY_AUDIT.md`](docs/NOVELTY_AUDIT.md) found all of the ingredients
+separately: the HvH normalization and inverse bound, the authors' proposal to
+use banded LU, cyclic-banded Woodbury solvers, and residual verification.  It
+did not locate their combination with an explicit full-operator Gaussian-tail
+certificate and a reproducible finite-parameter implementation.
 
-Sections 2--5 of the Annals paper give the unconditional construction in detail.
-The final proof uses
+The repository also proves a structural fact useful beyond the a posteriori
+check.  In the published relaxed regime, the ordinary band \(B\) and the small
+Woodbury core are strictly row diagonally dominant.  Writing
+\(N_w=B+UV^T\), if \(\|E\|_\infty\le q<1/2\), then
 
-- dimension `d = 1729`;
-- base threshold `n0 = 2^(d^12)`;
-- chunk size `b = ceil(log2 n)`;
-- working precision `p = 6b`;
-- normalized recurrence factor `1728 / (d - 1/2) = 3456/3457 < 0.9998`.
+\[
+ \|B^{-1}\|_\infty\le\frac1{1-q},\qquad
+ \|V^TB^{-1}U\|_\infty\le\frac q{1-q}<1.
+\]
 
-Section 5.4 sketches seven optimizations that reduce the recurrence constant from
-`1728` to `8 + epsilon`, but does not work those modifications out at the same
-level of detail.  We therefore begin with the fully specified baseline.  An
-optimized profile will be admitted only after every extra constant and proof
-obligation is made explicit.
+Thus exact no-pivot factorizations of both systems exist and their inverse
+norms have explicit bounds.  The conventional proof and its precise scope are
+in [`paper/certified_gaussian_inverse.tex`](paper/certified_gaussian_inverse.tex),
+with a rendered copy at
+[`output/pdf/certified_gaussian_inverse.pdf`](output/pdf/certified_gaussian_inverse.pdf).
+The implementation still checks every returned result by residual; it does not
+turn this structural lemma into an unproved finite-precision success claim.
 
-The baseline is *galactic*: its recursive branch cannot be reached on physical
-hardware.  That does not make the implementation vacuous.  It means we need two
-execution modes later in the project:
+Subject to the limitations recorded in the audit, the evidence-backed wording
+used for this release is:
 
-1. a theorem profile that follows the published constants exactly; and
-2. reduced toy profiles that exercise the same code paths at small sizes without
-   being advertised as asymptotic proofs.
+> We did not locate another public artifact that combines the HvH normalized
+> Gaussian inverse, a sparse banded/Woodbury candidate, a proved full-operator
+> Gaussian-tail bound, and a replayable outward residual certificate.
 
-## What is executable now
+This is a dated search result, not a proof of priority.  A stronger
+"first public" sentence remains conditional in the novelty audit until its
+listed prepublication checks are complete.
 
-- Dependency-free unsigned big integers using little-endian 32-bit limbs.
-- Signed-magnitude integers with truncation toward zero.
-- Fixed-point complex arithmetic implementing the constructions underlying
-  Lemmas 2.1, 2.2, and 2.4.
-- A linear-layout Kronecker pack/unpack implementation of Lemma 2.5 for
-  `C[y]/(y^r + 1)`, using at most four calls to a pluggable integer-multiplication
-  backend and audited operand bound `3rp`.
-- The normalized one-dimensional synthetic FFT of Lemma 3.2, for both exponent
-  signs, with exact radix-two event counts and a `log2(t)` ULP error certificate.
-- Proposition 3.3's multidimensional tensor transform in explicit row-major
-  storage, with exact gather/scatter counts and a `log2(N)` ULP certificate.
-- Proposition 3.4's complete synthetic-ring convolution pipeline, with an
-  at-most-`4T/r` recursive-product budget, `3rp` operand certificates, and a
-  generated error bound implying the paper's published bound.
-- Exact verification of the paper's baseline threshold exponent and contraction
-  fraction, without floating point in the proof decision.
-- Deterministic C++ tests, randomized Python-oracle tests, sanitizers, and source
-  policy checks that reject hidden external bigint dependencies.
+## What it does not claim
+
+- It is **not** a complete practical \(O(n\log n)\) integer multiplier.
+- It is **not** the first code for HvH Gaussian resampling; earlier incomplete
+  floating-point code exists.
+- It is **not** a new generic LU, Woodbury, interval-linear-algebra, NUFFT, or
+  Nussbaumer algorithm.
+- Passing the finite test grid is `COMPUTATIONALLY VERIFIED`, not a proof of a
+  uniform runtime or floating-point stability theorem.
+- The `--section5-toy` path exercises a reduced exact reconstruction pipeline
+  only.  It prints `theorem_profile=false` and rejects operands above 144 bits.
+- The default `pnm_mul` command remains a transparent schoolbook multiplier.
+
+The exact claim boundary is maintained in
+[`docs/CLAIM_LEDGER.md`](docs/CLAIM_LEDGER.md),
+[`docs/PROOF_MAP.md`](docs/PROOF_MAP.md), and
+[`docs/STATUS.md`](docs/STATUS.md).
+
+## Two certificate implementations
+
+### Dependency-free C++ certificate
+
+`ResidualCertifiedNormalizedInverse` uses the repository's own limb integers,
+certified Machin/bit-burst exponential evaluator, sparse ordinary-band LU, and
+rank-\(2w\) Woodbury correction.  The candidate arithmetic is deliberately
+untrusted.  Verification recomputes the residual with exact integer products at
+scale \(2^{-2p}\), adds certified coefficient and infinite-tail error, and
+performs the final division with outward rounding.
+
+Public Gaussian-map APIs now enforce the fixed-grid closed-unit-disk
+precondition instead of merely recording it in a trace.
+
+### Arb formulation and adversarial oracle
+
+The Python package `hvdh-cert` supplies a genuinely sparse
+\(O(sw+w^2)\)-storage candidate/certificate path using pinned
+`python-flint==0.9.0` (FLINT 3.6.0).  A separately coded validator constructs a
+dense 352-bit Arb oracle, explicitly sums displacements \(-10\ldots10\),
+encloses the remaining infinite tail by a second derivation, and solves with
+`acb_mat.solve`.
+
+The validator is independent in formulation and code path, but shares the Arb
+arithmetic backend.  It is not described as arithmetically independent.
+
+Current deterministic evidence:
+
+| Check | Result | Status |
+|---|---:|---|
+| Python unit/regression tests | 22/22 | `COMPUTATIONALLY VERIFIED` |
+| Dense-Arb adversarial grid | 90/90 accepted and cross-checked | `COMPUTATIONALLY VERIFIED` |
+| Dense-oracle containment failures | 0 | `COMPUTATIONALLY VERIFIED` |
+| Worst candidate error / certified error bound | 0.87685491687548034 | diagnostic |
+| Sparse layout at \(s=127,w=3\) | exactly 889 stored band entries | `COMPUTATIONALLY VERIFIED` |
+| Cross-language C++/Arb replay | 4/4 exact records, 86 coefficients | `COMPUTATIONALLY VERIFIED` |
+
+The cross-language check runs the C++ emitter
+`pnm_certificate_replay`, independently rebuilds the transcendental operator
+with pinned Arb (including the even-\(s\) ties-up case), replays every integer
+certificate identity, encloses the infinite tail, and dense-solves the full
+operator.  It is deliberately described as finite replay evidence, not a
+source-correctness proof.
+
+See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for the exact commands
+and trust boundary.
 
 ## Build and run
 
+The C++ implementation requires a C++20 compiler and CMake.
+
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-Multiply two hexadecimal integers:
+Run the ordinary exact multiplier:
 
 ```bash
 ./build/pnm_mul 123456789abcdef fedcba987654321
 ```
 
-Use decimal input and output:
+Exercise the explicitly non-theorem Section-5 toy pipeline:
 
 ```bash
-./build/pnm_mul --decimal 12345678901234567890 98765432109876543210
+./build/pnm_mul --section5-toy 123456789abcdef fedcba987654321
 ```
 
-Print the executable constant and Section 2--3 certificates:
+Install and test the Arb certificate layer in an isolated environment:
 
 ```bash
-./build/pnm_verify
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install --disable-pip-version-check -e .
+python -m unittest discover -s python/tests -p 'test_*.py' -v
+hvdh-cert-validate
+hvdh-cert-benchmark
+python -m hvdh_cert.validate_cpp_certificate_replay \
+  --binary ./build/pnm_certificate_replay
 ```
 
-Inspect the machine-readable proof ledger:
+The benchmark command reports finite structural counts and timing diagnostics;
+it does not infer asymptotic complexity from four data points.
 
-```bash
-python3 tools/proof_status.py
-```
-
-## Repository structure
+## Repository map
 
 ```text
-include/pnm, src/       C++ arithmetic and algorithmic modules
-apps/                   command-line executables
-proof/obligations.json machine-readable code-to-proof ledger
-docs/                   proof plan, constant ledger, cost model, and status
-tests/                  deterministic C++ and Python-oracle tests
-tools/                  proof/status and source-policy checks
+include/pnm, src/       dependency-free C++ arithmetic and certificates
+python/hvdh_cert/       sparse Arb implementation and adaptive driver
+python/tests/           deterministic regression and certificate tests
+tests/                  C++ tests and Python bigint oracles
+paper/                  finite theorem and proof with explicit hypotheses
+docs/                   claim, literature, proof, and reproducibility audits
+proof/                  broader multiplier proof-obligation ledger
+tools/                  proof-status and source-policy checks
 ```
 
-## Definition of “proved implementation”
-
-The repository will call the implementation complete only when all of the
-following are simultaneously true:
-
-1. **Functional correctness:** every module has a mathematical specification,
-   deterministic tests, randomized oracle tests where possible, and end-to-end
-   multiplication agrees with an independent oracle.
-2. **No complexity outsourcing:** all asymptotically large integer products route
-   through the repository's recursive backend.  GMP, Boost.Multiprecision, and
-   compiler bigints are forbidden in production code.
-3. **Numerical correctness:** every fixed-point operation has a concrete rounding
-   rule and an integer-valued error certificate sufficient for exact final
-   reconstruction.
-4. **Code-level cost proof:** loops, packing, data motion, transforms, recursive
-   calls, and parameter selection are mapped to explicit bit-operation bounds.
-5. **Recurrence closure:** the constants generated by the implementation imply a
-   contraction for `T(n)=M(n)/(n log n)` and an explicit induction threshold.
-6. **Claim discipline:** CI fails if a release marked `proved` contains an open
-   blocker in `proof/obligations.json`.
+The repository retains the user's earlier experimental implementation of
+Sections 2--5 as a broader research base.  Its machine-readable ledger remains
+honest about the missing prime-selection, recurrence, and end-to-end recursive
+multiplier obligations.  The certified resampling result does not depend on
+calling that broader project complete.
 
 ## Primary reference
 
 David Harvey and Joris van der Hoeven, *Integer multiplication in time
-O(n log n)*, Annals of Mathematics 193 (2021), no. 2, 563--617,
-DOI: 10.4007/annals.2021.193.2.4.
+\(O(n\log n)\)*, Annals of Mathematics 193 (2021), no. 2, 563--617,
+[doi:10.4007/annals.2021.193.2.4](https://doi.org/10.4007/annals.2021.193.2.4).
 
-The paper itself is not vendored in this repository.  Equation and lemma labels in
-comments refer to that publication.
+This project is MIT licensed.  Please cite the software using
+[`CITATION.cff`](CITATION.cff) and cite the original algorithm separately.
