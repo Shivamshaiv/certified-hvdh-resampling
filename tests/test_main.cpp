@@ -1,12 +1,15 @@
 #include "pnm/big_uint.hpp"
 #include "pnm/complex_convolution.hpp"
 #include "pnm/complex_dft.hpp"
+#include "pnm/coprime_transform.hpp"
 #include "pnm/fixed_complex.hpp"
 #include "pnm/fast_arithmetic.hpp"
 #include "pnm/gaussian_resampling.hpp"
+#include "pnm/integer_reduction.hpp"
 #include "pnm/multiplier.hpp"
 #include "pnm/paper_constants.hpp"
 #include "pnm/roots_of_unity.hpp"
+#include "pnm/section5_parameters.hpp"
 #include "pnm/real_exp.hpp"
 #include "pnm/signed_bigint.hpp"
 #include "pnm/synthetic_convolution.hpp"
@@ -821,6 +824,179 @@ void test_gaussian_resampling_theorem_4_1() {
     PNM_CHECK(maximum_error < 1.0e-10L);
 }
 
+
+std::vector<std::complex<long double>> direct_tensor_cyclic_convolution_normalized(
+    const std::vector<std::complex<long double>>& lhs,
+    const std::vector<std::complex<long double>>& rhs,
+    const std::vector<std::size_t>& shape) {
+    const std::size_t total = pnm::tensor_size_checked(shape);
+    PNM_CHECK(lhs.size() == total);
+    PNM_CHECK(rhs.size() == total);
+    std::vector<std::complex<long double>> output(total);
+    for (std::size_t left = 0U; left < total; ++left) {
+        const auto left_coordinates = decode_tensor_index(left, shape);
+        for (std::size_t right = 0U; right < total; ++right) {
+            const auto right_coordinates = decode_tensor_index(right, shape);
+            std::vector<std::size_t> target_coordinates(shape.size());
+            for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
+                target_coordinates[axis] =
+                    (left_coordinates[axis] + right_coordinates[axis]) % shape[axis];
+            }
+            const std::size_t target =
+                encode_tensor_index(target_coordinates, shape);
+            output[target] += lhs[left] * rhs[right];
+        }
+    }
+    for (auto& value : output) {
+        value /= static_cast<long double>(total);
+    }
+    return output;
+}
+
+void test_coprime_dft_proposition_5_2() {
+    pnm::SchoolbookBackend backend;
+    constexpr std::size_t precision = 104U;
+    const std::vector<std::size_t> source_shape{3U, 5U};
+    const std::vector<std::size_t> target_shape{8U, 8U};
+
+    std::vector<pnm::FixedComplex> fixed_values;
+    std::vector<std::complex<long double>> oracle_values;
+    for (std::size_t index = 0U; index < 15U; ++index) {
+        const std::complex<long double> value(
+            static_cast<long double>(static_cast<int>(index) - 7) / 1200.0L,
+            static_cast<long double>(static_cast<int>(index % 3U) - 1) / 1600.0L);
+        fixed_values.push_back(fixed_from_long_double(value, precision));
+        oracle_values.push_back(value);
+    }
+    const pnm::ComplexTensor input(source_shape, std::move(fixed_values));
+
+    pnm::CostCounters counters;
+    pnm::CoprimeDftTrace trace;
+    const auto actual = pnm::coprime_dft_normalized(
+        input, target_shape, 4U, backend, false, &counters, &trace);
+    const auto expected = direct_tensor_dft(oracle_values, source_shape);
+    long double maximum_error = 0.0L;
+    for (std::size_t index = 0U; index < actual.size(); ++index) {
+        const std::complex<long double> observed(
+            fixed_coordinate_to_long_double(actual.value(index).real_scaled(), precision),
+            fixed_coordinate_to_long_double(actual.value(index).imag_scaled(), precision));
+        maximum_error = std::max(maximum_error, std::abs(observed - expected[index]));
+    }
+    PNM_CHECK(maximum_error < 1.0e-10L);
+    PNM_CHECK(trace.source_points == 15U);
+    PNM_CHECK(trace.target_points == 64U);
+    PNM_CHECK(trace.ring_dimension == 8U);
+    PNM_CHECK(trace.gamma == 64U);
+    PNM_CHECK(trace.scale_and_project_calls == 15U);
+    PNM_CHECK(trace.all_outputs_in_unit_disk);
+    PNM_CHECK(trace.recursive_product_budget == 32U);
+    PNM_CHECK(trace.recursive_products <= trace.recursive_product_budget);
+    PNM_CHECK(trace.recursive_budget_holds);
+    PNM_CHECK(trace.recursive_operand_bound_holds);
+    PNM_CHECK(!trace.dimension_term_absorbed);
+    PNM_CHECK(!trace.proposition_error_bound_holds);
+    PNM_CHECK(counters.multiplication_calls > 0U);
+
+    pnm::CoprimeDftTrace inverse_trace;
+    const auto inverse = pnm::coprime_dft_normalized(
+        actual, target_shape, 4U, backend, true, nullptr, &inverse_trace);
+    long double round_trip_error = 0.0L;
+    for (std::size_t index = 0U; index < inverse.size(); ++index) {
+        const std::complex<long double> observed(
+            fixed_coordinate_to_long_double(inverse.value(index).real_scaled(), precision),
+            fixed_coordinate_to_long_double(inverse.value(index).imag_scaled(), precision));
+        round_trip_error = std::max(
+            round_trip_error,
+            std::abs(observed - oracle_values[index] / 15.0L));
+    }
+    PNM_CHECK(round_trip_error < 2.0e-10L);
+    PNM_CHECK(inverse_trace.inverse);
+}
+
+void test_coprime_convolution_proposition_5_3() {
+    pnm::SchoolbookBackend backend;
+    constexpr std::size_t precision = 104U;
+    const std::vector<std::size_t> source_shape{3U, 5U};
+    const std::vector<std::size_t> target_shape{8U, 8U};
+    std::vector<pnm::FixedComplex> lhs_fixed;
+    std::vector<pnm::FixedComplex> rhs_fixed;
+    std::vector<std::complex<long double>> lhs_oracle;
+    std::vector<std::complex<long double>> rhs_oracle;
+    for (std::size_t index = 0U; index < 15U; ++index) {
+        const std::complex<long double> left(
+            static_cast<long double>(static_cast<int>(index % 5U) - 2) / 100.0L,
+            static_cast<long double>(static_cast<int>(index % 3U) - 1) / 120.0L);
+        const std::complex<long double> right(
+            static_cast<long double>(static_cast<int>(index % 7U) - 3) / 110.0L,
+            static_cast<long double>(static_cast<int>(index % 4U) - 2) / 140.0L);
+        lhs_fixed.push_back(fixed_from_long_double(left, precision));
+        rhs_fixed.push_back(fixed_from_long_double(right, precision));
+        lhs_oracle.push_back(left);
+        rhs_oracle.push_back(right);
+    }
+    const pnm::ComplexTensor lhs(source_shape, std::move(lhs_fixed));
+    const pnm::ComplexTensor rhs(source_shape, std::move(rhs_fixed));
+
+    pnm::CoprimeConvolutionTrace trace;
+    const auto actual = pnm::coprime_tensor_convolution_normalized(
+        lhs, rhs, target_shape, 4U, backend, nullptr, &trace);
+    const auto expected = direct_tensor_cyclic_convolution_normalized(
+        lhs_oracle, rhs_oracle, source_shape);
+    long double maximum_error = 0.0L;
+    for (std::size_t index = 0U; index < actual.size(); ++index) {
+        const std::complex<long double> observed(
+            fixed_coordinate_to_long_double(actual.value(index).real_scaled(), precision),
+            fixed_coordinate_to_long_double(actual.value(index).imag_scaled(), precision));
+        maximum_error = std::max(maximum_error, std::abs(observed - expected[index]));
+    }
+    PNM_CHECK(maximum_error < 5.0e-10L);
+    PNM_CHECK(trace.pointwise_products == 15U);
+    PNM_CHECK(trace.scale_and_project_calls == 15U);
+    PNM_CHECK(trace.all_outputs_in_unit_disk);
+    PNM_CHECK(trace.recursive_product_budget == 96U);
+    PNM_CHECK(trace.recursive_products <= trace.recursive_product_budget);
+    PNM_CHECK(trace.recursive_budget_holds);
+    PNM_CHECK(trace.recursive_operand_bound_holds);
+}
+
+
+void test_integer_multiplication_proposition_5_4() {
+    pnm::SchoolbookBackend backend;
+    const auto profile = pnm::executable_section_5_profile();
+    const auto lhs = pnm::BigUInt::from_hex(
+        "d5b1a9c77f034ae28619bc55a04d72f1");
+    const auto rhs = pnm::BigUInt::from_hex(
+        "8c02e59b73ad1145f76c20891be6d3a7");
+
+    pnm::CostCounters counters;
+    pnm::IntegerReductionTrace trace;
+    const auto actual = pnm::multiply_via_section_5(
+        lhs, rhs, profile, backend, &counters, &trace);
+    const auto expected = pnm::BigUInt::multiply_schoolbook(lhs, rhs);
+    PNM_CHECK_EQ(actual, expected);
+    PNM_CHECK(trace.profile_hypotheses_hold);
+    PNM_CHECK(trace.pairwise_coprime_source);
+    PNM_CHECK(trace.input_bits == 128U);
+    PNM_CHECK(trace.chunks == 16U);
+    PNM_CHECK(trace.source_points == 35U);
+    PNM_CHECK(trace.target_points == 64U);
+    PNM_CHECK(trace.ring_dimension == 8U);
+    PNM_CHECK(trace.polynomial_degree_bound == 30U);
+    PNM_CHECK(trace.no_cyclic_wrap);
+    PNM_CHECK(trace.quarter_error_certificate_holds);
+    PNM_CHECK(trace.all_imaginary_coordinates_round_to_zero);
+    PNM_CHECK(trace.all_coefficients_nonnegative);
+    PNM_CHECK(trace.maximum_recovered_coefficient_bits <= 24U);
+    PNM_CHECK(trace.three_b_coefficient_bound_holds);
+    PNM_CHECK(trace.reconstruction_certificate_holds);
+    PNM_CHECK(trace.convolution.recursive_product_budget == 96U);
+    PNM_CHECK(trace.convolution.recursive_products <=
+              trace.convolution.recursive_product_budget);
+    PNM_CHECK(trace.forward_layout_comparisons > 0U);
+    PNM_CHECK(trace.inverse_layout_comparisons > 0U);
+    PNM_CHECK(counters.multiplication_calls > 0U);
+}
+
 void test_gaussian_resampling_rejects_invalid_parameters() {
     pnm::SchoolbookBackend backend;
 
@@ -1571,6 +1747,45 @@ void test_synthetic_convolution_rejects_invalid_inputs() {
     });
 }
 
+
+void test_section_5_parameter_selection() {
+    constexpr std::size_t n_bits = std::size_t{1} << 36U;
+    constexpr std::size_t dimension = 2U;
+    const auto plan = pnm::select_section_5_parameters(n_bits, dimension);
+
+    PNM_CHECK(plan.n_bits == n_bits);
+    PNM_CHECK(plan.dimension == dimension);
+    PNM_CHECK(plan.certificate.all_checked);
+    PNM_CHECK(plan.certificate.chunk_bits == 36U);
+    PNM_CHECK(plan.certificate.precision == 216U);
+    PNM_CHECK(plan.certificate.alpha == 7U);
+    PNM_CHECK(plan.certificate.gamma == 196U);
+    PNM_CHECK(plan.target_points == (std::size_t{1} << 33U));
+    PNM_CHECK(plan.ring_dimension == (std::size_t{1} << 17U));
+    PNM_CHECK(plan.multiplication_profile.target_shape.size() == dimension);
+    PNM_CHECK(plan.multiplication_profile.source_shape.size() == dimension);
+    PNM_CHECK(plan.multiplication_profile.target_shape[0] == (std::size_t{1} << 16U));
+    PNM_CHECK(plan.multiplication_profile.target_shape[1] == (std::size_t{1} << 17U));
+    PNM_CHECK(plan.recursive_operand_bits == 3U * plan.ring_dimension * 216U);
+    PNM_CHECK(plan.recursive_operand_bits < n_bits);
+
+    const auto theorem = pnm::verify_section_5_theorem_profile();
+    PNM_CHECK(theorem.dimension == pnm::PaperConstants::kBaselineDimension);
+    PNM_CHECK(theorem.all_checked);
+    PNM_CHECK(theorem.chunk_threshold_holds);
+    PNM_CHECK(theorem.alpha_bound_holds);
+    PNM_CHECK(theorem.gamma_bound_holds);
+    PNM_CHECK(theorem.prime_interval_threshold_holds);
+    PNM_CHECK(theorem.prime_count_holds);
+    PNM_CHECK(theorem.source_expansion_bound_holds);
+    PNM_CHECK(theorem.recurrence_contraction_holds);
+    PNM_CHECK(theorem.recursive_operand_smaller);
+    PNM_CHECK_EQ(theorem.log2_base_threshold,
+                 pnm::PaperConstants::log2_base_case_threshold());
+    PNM_CHECK_EQ(theorem.recurrence_numerator, pnm::BigUInt(3456U));
+    PNM_CHECK_EQ(theorem.recurrence_denominator, pnm::BigUInt(3457U));
+}
+
 void test_paper_constant_certificate() {
     PNM_CHECK_EQ(pnm::PaperConstants::log2_base_case_threshold().to_decimal(),
                  "713739807325663489766475852620783120641");
@@ -1602,6 +1817,11 @@ int main() {
         {"Gaussian resampling Theorem 4.1", test_gaussian_resampling_theorem_4_1},
         {"Gaussian resampling invalid parameters",
          test_gaussian_resampling_rejects_invalid_parameters},
+        {"coprime DFT Proposition 5.2", test_coprime_dft_proposition_5_2},
+        {"coprime convolution Proposition 5.3",
+         test_coprime_convolution_proposition_5_3},
+        {"integer multiplication Proposition 5.4",
+         test_integer_multiplication_proposition_5_4},
         {"complex convolution Proposition 3.5", test_complex_convolution_proposition_3_5},
         {"complex DFT Theorem 3.1", test_complex_dft_theorem_3_1},
         {"synthetic-ring Kronecker multiplication", test_synthetic_ring_kronecker},
@@ -1614,6 +1834,7 @@ int main() {
          test_synthetic_convolution_proposition_3_4},
         {"synthetic convolution invalid inputs",
          test_synthetic_convolution_rejects_invalid_inputs},
+        {"Section 5 parameter selection", test_section_5_parameter_selection},
         {"paper constant certificate", test_paper_constant_certificate},
     };
 

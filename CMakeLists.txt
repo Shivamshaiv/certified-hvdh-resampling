@@ -7,6 +7,7 @@ option(PNM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanit
 add_library(pnm
     src/big_uint.cpp
     src/complex_convolution.cpp
+    src/coprime_transform.cpp
     src/complex_dft.cpp
     src/complex_tensor.cpp
     src/cost_model.cpp
@@ -15,10 +16,12 @@ add_library(pnm
     src/fixed_complex.cpp
     src/gaussian_resampling.cpp
     src/gaussian_tensor.cpp
+    src/integer_reduction.cpp
     src/multiplier.cpp
     src/paper_constants.cpp
     src/real_exp.cpp
     src/roots_of_unity.cpp
+    src/section5_parameters.cpp
     src/signed_bigint.cpp
     src/synthetic_ring.cpp
     src/synthetic_fft.cpp
