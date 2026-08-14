@@ -13,6 +13,8 @@ add_library(pnm
     src/error_bound.cpp
     src/fast_arithmetic.cpp
     src/fixed_complex.cpp
+    src/gaussian_resampling.cpp
+    src/gaussian_tensor.cpp
     src/multiplier.cpp
     src/paper_constants.cpp
     src/real_exp.cpp

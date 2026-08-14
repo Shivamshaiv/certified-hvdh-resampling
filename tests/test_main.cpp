@@ -3,6 +3,7 @@
 #include "pnm/complex_dft.hpp"
 #include "pnm/fixed_complex.hpp"
 #include "pnm/fast_arithmetic.hpp"
+#include "pnm/gaussian_resampling.hpp"
 #include "pnm/multiplier.hpp"
 #include "pnm/paper_constants.hpp"
 #include "pnm/roots_of_unity.hpp"
@@ -705,6 +706,141 @@ void test_certified_real_exponentials() {
         pnm::BigUInt(10'000U), pnm::BigUInt(3U), precision, &zero_trace);
     PNM_CHECK(zero.real_scaled().is_zero());
     PNM_CHECK(zero_trace.zero_shortcut);
+}
+
+
+pnm::FixedComplex fixed_from_long_double(
+    const std::complex<long double>& value,
+    std::size_t precision) {
+    const auto coordinate = [precision](long double input) {
+        if (input == 0.0L) {
+            return pnm::SignedBigInt{};
+        }
+        int exponent = 0;
+        const long double mantissa = std::frexp(std::abs(input), &exponent);
+        constexpr int mantissa_bits = 62;
+        const auto integer_mantissa = static_cast<std::uint64_t>(
+            std::llround(std::ldexp(mantissa, mantissa_bits)));
+        pnm::BigUInt magnitude(integer_mantissa);
+        const long shift = static_cast<long>(precision) + exponent - mantissa_bits;
+        if (shift >= 0) {
+            magnitude <<= static_cast<std::size_t>(shift);
+        } else {
+            magnitude >>= static_cast<std::size_t>(-shift);
+        }
+        return pnm::SignedBigInt(input < 0.0L ? -1 : 1, std::move(magnitude));
+    };
+    return pnm::FixedComplex(
+        precision, coordinate(value.real()), coordinate(value.imag()));
+}
+
+std::vector<std::complex<long double>> direct_tensor_dft(
+    const std::vector<std::complex<long double>>& input,
+    const std::vector<std::size_t>& shape) {
+    const std::size_t total = pnm::tensor_size_checked(shape);
+    PNM_CHECK(input.size() == total);
+    const long double pi = std::acos(-1.0L);
+    std::vector<std::complex<long double>> output(total);
+    for (std::size_t output_flat = 0U; output_flat < total; ++output_flat) {
+        const auto output_coordinates = decode_tensor_index(output_flat, shape);
+        for (std::size_t input_flat = 0U; input_flat < total; ++input_flat) {
+            const auto input_coordinates = decode_tensor_index(input_flat, shape);
+            long double phase = 0.0L;
+            for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
+                phase += static_cast<long double>(output_coordinates[axis]) *
+                         static_cast<long double>(input_coordinates[axis]) /
+                         static_cast<long double>(shape[axis]);
+            }
+            output[output_flat] += input[input_flat] *
+                std::exp(std::complex<long double>(0.0L, -2.0L * pi * phase));
+        }
+        output[output_flat] /= static_cast<long double>(total);
+    }
+    return output;
+}
+
+void test_gaussian_resampling_theorem_4_1() {
+    pnm::SchoolbookBackend backend;
+    pnm::CostCounters counters;
+    constexpr std::size_t precision = 104U;
+    const std::vector<std::size_t> source_shape{3U, 5U};
+    const std::vector<std::size_t> target_shape{8U, 8U};
+    pnm::GaussianTensorResampler resampler(
+        source_shape, target_shape, 4U, precision, backend, &counters);
+    PNM_CHECK(resampler.gamma() == 64U);
+
+    std::vector<pnm::FixedComplex> fixed_values;
+    std::vector<std::complex<long double>> oracle_values;
+    fixed_values.reserve(15U);
+    oracle_values.reserve(15U);
+    for (std::size_t index = 0U; index < 15U; ++index) {
+        const std::complex<long double> value(
+            static_cast<long double>(static_cast<int>(index) - 7) / 1000.0L,
+            static_cast<long double>(static_cast<int>(index % 5U) - 2) / 1200.0L);
+        fixed_values.push_back(fixed_from_long_double(value, precision));
+        oracle_values.push_back(value);
+    }
+    const pnm::ComplexTensor input(source_shape, std::move(fixed_values));
+
+    pnm::GaussianTensorTrace a_trace;
+    const auto embedded = resampler.apply_A(input, &a_trace);
+    PNM_CHECK(embedded.shape() == target_shape);
+    PNM_CHECK(a_trace.layout_bound_holds);
+    PNM_CHECK(a_trace.all_axis_certificates_hold);
+    PNM_CHECK(a_trace.all_outputs_in_unit_disk);
+    PNM_CHECK(a_trace.output_error.units == pnm::BigUInt(21'632U));
+
+    pnm::ComplexDftTrace dft_trace;
+    const auto transformed = pnm::complex_dft_normalized(
+        embedded, backend, false, &counters, &dft_trace);
+    PNM_CHECK(dft_trace.theorem_error_bound_holds);
+
+    pnm::GaussianTensorTrace b_trace;
+    const auto contracted = resampler.apply_B(transformed, &b_trace);
+    PNM_CHECK(contracted.shape() == source_shape);
+    PNM_CHECK(b_trace.layout_bound_holds);
+    PNM_CHECK(b_trace.all_axis_certificates_hold);
+    PNM_CHECK(b_trace.all_outputs_in_unit_disk);
+
+    const auto expected = direct_tensor_dft(oracle_values, source_shape);
+    long double maximum_error = 0.0L;
+    const pnm::BigUInt recovery_scale = pnm::BigUInt::power_of_two(resampler.gamma());
+    for (std::size_t index = 0U; index < contracted.size(); ++index) {
+        pnm::ScaleProjectTrace scale_trace;
+        const auto recovered = contracted.value(index).scale_and_project(
+            recovery_scale, backend, &counters, &scale_trace);
+        const std::complex<long double> observed(
+            fixed_coordinate_to_long_double(recovered.real_scaled(), precision),
+            fixed_coordinate_to_long_double(recovered.imag_scaled(), precision));
+        maximum_error = std::max(maximum_error, std::abs(observed - expected[index]));
+        PNM_CHECK(scale_trace.output_in_unit_disk);
+    }
+    // This numerical oracle is only a smoke test; the executable integer
+    // certificates above carry the theorem's p-bit error proof.  The margin is
+    // dominated by the long-double oracle after the 2^64 recovery scaling.
+    PNM_CHECK(maximum_error < 1.0e-10L);
+}
+
+void test_gaussian_resampling_rejects_invalid_parameters() {
+    pnm::SchoolbookBackend backend;
+
+    bool rejected_small_precision = false;
+    try {
+        pnm::GaussianResampler1D invalid({5U, 8U, 4U, 64U}, backend);
+        (void)invalid;
+    } catch (const std::invalid_argument&) {
+        rejected_small_precision = true;
+    }
+    PNM_CHECK(rejected_small_precision);
+
+    bool rejected_non_coprime_sizes = false;
+    try {
+        pnm::GaussianResampler1D invalid({4U, 8U, 4U, 104U}, backend);
+        (void)invalid;
+    } catch (const std::invalid_argument&) {
+        rejected_non_coprime_sizes = true;
+    }
+    PNM_CHECK(rejected_non_coprime_sizes);
 }
 
 void test_power_of_two_root_tables() {
@@ -1463,6 +1599,9 @@ int main() {
         {"fixed-complex Section 2 primitives", test_fixed_complex_section_2_primitives},
         {"certified power-of-two roots", test_power_of_two_root_tables},
         {"certified real exponentials", test_certified_real_exponentials},
+        {"Gaussian resampling Theorem 4.1", test_gaussian_resampling_theorem_4_1},
+        {"Gaussian resampling invalid parameters",
+         test_gaussian_resampling_rejects_invalid_parameters},
         {"complex convolution Proposition 3.5", test_complex_convolution_proposition_3_5},
         {"complex DFT Theorem 3.1", test_complex_dft_theorem_3_1},
         {"synthetic-ring Kronecker multiplication", test_synthetic_ring_kronecker},

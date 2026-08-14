@@ -168,11 +168,17 @@
       "id": "S4-GAUSS",
       "title": "Gaussian resampling maps A and B",
       "paper": "Theorem 4.1",
-      "code": [],
-      "correctness": "pending",
-      "complexity": "pending",
+      "code": [
+        "include/pnm/gaussian_resampling.hpp",
+        "src/gaussian_resampling.cpp",
+        "src/gaussian_tensor.cpp",
+        "docs/obligations/PROPOSITION_4_7.md",
+        "docs/obligations/THEOREM_4_1.md"
+      ],
+      "correctness": "implemented",
+      "complexity": "implemented",
       "blocker": true,
-      "note": "Includes stable inverse and explicit truncation/tail constants."
+      "note": "Literal sparse Gaussian strips, centered-residue exponents, truncated Neumann inverse, normalized diagonal, label-sort permutations, tensorized sequential layouts, dp^2 error, and all paper parameter/tail constants are executable."
     },
     {
       "id": "S5-PARAM",
