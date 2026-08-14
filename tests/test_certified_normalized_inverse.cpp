@@ -325,6 +325,86 @@ void test_deterministic_randomized_candidates() {
     }
 }
 
+void test_prepared_setup_is_reused_across_right_hand_sides() {
+    pnm::SchoolbookBackend backend;
+    constexpr std::size_t precision = 104U;
+    const std::vector<pnm::NormalizedInverseParameters> cases{
+        {5U, 8U, 7U, precision, 0U},
+        {5U, 8U, 7U, precision, 1U},
+        {7U, 9U, 2U, precision, 2U},
+        // Even source and the maximum collision-free width exercise the
+        // ties-up convention together with a rank-six Woodbury core.
+        {8U, 9U, 3U, precision, 3U},
+    };
+
+    std::uint64_t seed = 0x243f6a8885a308d3ULL;
+    for (const auto& parameters : cases) {
+        pnm::ResidualCertifiedNormalizedInverse inverse(parameters, backend);
+        const pnm::BigUInt generous_budget =
+            pnm::BigUInt::power_of_two(precision);
+        const auto first_rhs = deterministic_rhs(
+            precision, seed, parameters.source);
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        const auto second_rhs = deterministic_rhs(
+            precision, seed, parameters.source);
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+
+        const auto first = inverse.solve(first_rhs, generous_budget);
+        PNM_CERT_CHECK(first.accepted);
+        PNM_CERT_CHECK(first.candidate_setup_succeeded);
+        PNM_CERT_CHECK(first.candidate_setup_count == 1U);
+        PNM_CERT_CHECK(
+            first.candidate_precompute_operations ==
+            first.candidate_setup_operations);
+        PNM_CERT_CHECK(first.candidate_rhs_solve_count == 1U);
+        PNM_CERT_CHECK(!first.candidate_setup_reused);
+        PNM_CERT_CHECK(
+            first.cumulative_candidate_rhs_operations ==
+            first.candidate_rhs_operations);
+
+        // Replay the accepted candidate through the exact residual checker.
+        // This must neither trust nor mutate the prepared solve state.
+        const auto replay = inverse.verify_candidate(
+            first_rhs,
+            first.candidate,
+            generous_budget,
+            pnm::NormalizedCandidateMethod::banded_woodbury_lu);
+        PNM_CERT_CHECK(replay.accepted);
+        PNM_CERT_CHECK(replay.residual_units == first.residual_units);
+        PNM_CERT_CHECK(replay.full_residual_units == first.full_residual_units);
+        PNM_CERT_CHECK(
+            replay.solution_error_units == first.solution_error_units);
+
+        // An unrelated forged candidate remains subject to the same exact
+        // residual proof after preparation has occurred.
+        const std::vector<pnm::FixedComplex> forged(
+            parameters.source,
+            pnm::FixedComplex(
+                precision, pnm::SignedBigInt{}, pnm::SignedBigInt{}));
+        const auto rejected = inverse.verify_candidate(
+            first_rhs, forged, pnm::BigUInt{});
+        PNM_CERT_CHECK(!rejected.accepted);
+        PNM_CERT_CHECK(rejected.residual_units > pnm::BigUInt{});
+
+        const auto second = inverse.solve(second_rhs, generous_budget);
+        PNM_CERT_CHECK(second.accepted);
+        PNM_CERT_CHECK(second.candidate_setup_succeeded);
+        PNM_CERT_CHECK(second.candidate_setup_count == 1U);
+        PNM_CERT_CHECK(second.candidate_setup_reused);
+        PNM_CERT_CHECK(second.candidate_rhs_solve_count == 2U);
+        PNM_CERT_CHECK(
+            second.candidate_setup_operations ==
+            first.candidate_setup_operations);
+        PNM_CERT_CHECK(
+            second.candidate_precompute_operations ==
+            first.candidate_precompute_operations);
+        PNM_CERT_CHECK(
+            second.cumulative_candidate_rhs_operations ==
+            first.cumulative_candidate_rhs_operations +
+                second.candidate_rhs_operations);
+    }
+}
+
 void test_nontrivial_woodbury_ranks_and_zero_width() {
     pnm::SchoolbookBackend backend;
     constexpr std::size_t precision = 104U;
@@ -411,9 +491,10 @@ int main() {
         test_neumann_fallback_path_is_not_falsely_accepted();
         test_relaxed_domain_does_not_mislabel_neumann_fallback();
         test_deterministic_randomized_candidates();
+        test_prepared_setup_is_reused_across_right_hand_sides();
         test_nontrivial_woodbury_ranks_and_zero_width();
         test_normalized_domain_rejections();
-        std::cout << "certified normalized inverse: 9/9 test groups passed\n";
+        std::cout << "certified normalized inverse: 10/10 test groups passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "certified normalized inverse test failed: "

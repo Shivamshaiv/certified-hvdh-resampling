@@ -791,7 +791,7 @@ void test_gaussian_resampling_theorem_4_1() {
     PNM_CHECK(a_trace.layout_bound_holds);
     PNM_CHECK(a_trace.all_axis_certificates_hold);
     PNM_CHECK(a_trace.all_outputs_in_unit_disk);
-    PNM_CHECK(a_trace.output_error.units == pnm::BigUInt(21'632U));
+    PNM_CHECK(a_trace.output_error.units == pnm::BigUInt(467U));
 
     pnm::ComplexDftTrace dft_trace;
     const auto transformed = pnm::complex_dft_normalized(

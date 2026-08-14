@@ -74,8 +74,11 @@ zero.
 This module exposes the eventual recursive multiplication boundary in its
 Section 3 context.  The multitape-transpose and fast-scaling dependencies are
 executable.  Proposition 3.5, Bluestein, the published Gaussian maps, and a
-reduced Section-5 reconstruction are also present, but recursive dispatch and
-the consolidated recurrence remain open.
+reduced Section-5 reconstruction are also present.  A guarded finite dispatcher
+now passes the multiplication backend back into Section 5 and accepts one
+strictly smaller child in the recorded witness.  A uniform parameter family,
+role-aware production routing, and the consolidated recurrence remain open;
+see [`FINITE_RECURSIVE_WITNESS.md`](FINITE_RECURSIVE_WITNESS.md).
 
 ## Residual-certified Gaussian inverse
 

@@ -188,17 +188,20 @@
         "include/pnm/normalized_inverse.hpp",
         "src/normalized_inverse.cpp",
         "tests/test_certified_normalized_inverse.cpp",
+        "tests/test_residual_gaussian_composition.cpp",
         "apps/pnm_certificate_replay.cpp",
+        "apps/pnm_gaussian_composition_replay.cpp",
         "python/hvdh_cert/normalized_banded_solve.py",
         "python/hvdh_cert/validate_normalized_banded_solve.py",
         "python/hvdh_cert/validate_cpp_certificate_replay.py",
+        "python/hvdh_cert/validate_cpp_gaussian_composition.py",
         "paper/certified_gaussian_inverse.tex",
         "docs/CLAIM_LEDGER.md"
       ],
       "correctness": "implemented",
       "complexity": "partial",
       "blocker": true,
-      "note": "Sparse banded/Woodbury candidates are untrusted and accepted only by a full-operator residual/tail certificate. Conventional proofs give strict diagonal dominance, exact no-pivot existence, and scalar-operation/storage bounds. An explicit source-level guard constant and composition into the complete Gaussian map remain open."
+      "note": "Sparse banded/Woodbury candidates are untrusted and accepted only by a full-operator residual/tail certificate. Parameter-only factors are prepared once and reused. Accepted radii compose through J0, D0, exact permutations, tensor axes, the DFT/scaling ledger, and a reduced Proposition-5.4 exact reconstruction. The residual solver is not yet included in the multitape-cost flag. An explicit uniform source-level guard/retry and bit-cost theorem remains open."
     },
     {
       "id": "S5-PARAM",
@@ -235,7 +238,7 @@
       "correctness": "implemented",
       "complexity": "partial",
       "blocker": true,
-      "note": "An explicit reduced profile executes Propositions 5.2--5.4, certifies the <1/4 reconstruction radius, and is checked by deterministic and Python-bigint oracles. It is theorem_profile=false; the asymptotic paper profile and recurrence integration remain open."
+      "note": "Two explicit reduced profiles execute the coprime-transform/convolution/reconstruction stages and certify the actual <1/4 reconstruction radius: the published-Neumann toy and a relaxed-only residual-certified profile. A sharp exact forward-Gaussian ledger makes the relaxed profile pass the actual Proposition-5.2/5.3 numerical envelopes even though the paper's coarser dimension-absorption sufficient diagnostic is false. Both are checked by deterministic and Python-bigint oracles, both are theorem_profile=false, and caller-forged theorem_profile=true records are rejected; uniform asymptotic parameter generation and recurrence closure remain open."
     },
     {
       "id": "S5-REC",
@@ -254,12 +257,14 @@
       "title": "End-to-end recursive multiplier",
       "paper": "Theorem 1.1",
       "code": [
-        "apps/pnm_mul.cpp"
+        "apps/pnm_mul.cpp",
+        "include/pnm/recursive_section5_backend.hpp",
+        "src/recursive_section5_backend.cpp"
       ],
-      "correctness": "pending",
+      "correctness": "partial",
       "complexity": "pending",
       "blocker": true,
-      "note": "The default production CLI selects the schoolbook base case. The explicit --section5-toy mode exercises only a reduced theorem_profile=false pipeline and hard-rejects operands above 144 bits."
+      "note": "The default production CLI selects the schoolbook base case. The explicit --section5-toy and --section5-residual modes exercise reduced theorem_profile=false pipelines through 144 bits. A guarded --section5-recursive witness accepts an 800x797-bit root and one strict 336x336-bit child, then uses counted fallbacks; it is also theorem_profile=false. A uniform theorem-profile parameter family, source-cost refinement, and recurrence closure remain open."
     }
   ]
 }

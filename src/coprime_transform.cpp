@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
@@ -124,7 +125,8 @@ void accumulate(CostCounters* destination,
     std::size_t alpha,
     const MultiplicationBackend& backend,
     CostCounters* counters,
-    CoprimeDftTrace* trace) {
+    CoprimeDftTrace* trace,
+    const ResidualGaussianTensorOptions* residual_options) {
     verify_source_shape(input.shape());
     if (input.shape().size() != target_shape.size()) {
         throw std::invalid_argument("source and target DFT ranks differ");
@@ -133,23 +135,35 @@ void accumulate(CostCounters* destination,
     CostCounters resampling_counters;
     CostCounters dft_counters;
     CostCounters scaling_counters;
-    GaussianTensorResampler resampler(
-        input.shape(),
-        target_shape,
-        alpha,
-        input.precision(),
-        backend,
-        &resampling_counters);
+    std::unique_ptr<GaussianTensorResampler> resampler;
+    if (residual_options == nullptr) {
+        resampler = std::make_unique<GaussianTensorResampler>(
+            input.shape(),
+            target_shape,
+            alpha,
+            input.precision(),
+            backend,
+            &resampling_counters);
+    } else {
+        resampler = std::make_unique<GaussianTensorResampler>(
+            input.shape(),
+            target_shape,
+            alpha,
+            input.precision(),
+            *residual_options,
+            backend,
+            &resampling_counters);
+    }
 
     GaussianTensorTrace a_trace;
-    ComplexTensor embedded = resampler.apply_A(input, &a_trace);
+    ComplexTensor embedded = resampler->apply_A(input, &a_trace);
     ComplexDftTrace dft_trace;
     ComplexTensor transformed = complex_dft_normalized(
         embedded, backend, false, &dft_counters, &dft_trace);
     GaussianTensorTrace b_trace;
-    ComplexTensor contracted = resampler.apply_B(transformed, &b_trace);
+    ComplexTensor contracted = resampler->apply_B(transformed, &b_trace);
 
-    const std::size_t gamma = resampler.gamma();
+    const std::size_t gamma = resampler->gamma();
     const BigUInt scaling_factor = BigUInt::power_of_two(gamma);
     std::vector<FixedComplex> output_values;
     output_values.reserve(contracted.size());
@@ -201,6 +215,7 @@ void accumulate(CostCounters* destination,
             .precision = input.precision(),
             .gamma = gamma,
             .inverse = false,
+            .residual_gaussian_inverse_used = residual_options != nullptr,
             .forward_resampling = std::move(a_trace),
             .power_of_two_dft = std::move(dft_trace),
             .inverse_resampling = std::move(b_trace),
@@ -250,14 +265,27 @@ ComplexTensor coprime_dft_normalized(
     const MultiplicationBackend& backend,
     bool inverse,
     CostCounters* counters,
-    CoprimeDftTrace* trace) {
+    CoprimeDftTrace* trace,
+    const ResidualGaussianTensorOptions* residual_options) {
     if (!inverse) {
         return forward_coprime_dft(
-            input, target_shape, alpha, backend, counters, trace);
+            input,
+            target_shape,
+            alpha,
+            backend,
+            counters,
+            trace,
+            residual_options);
     }
     CoprimeDftTrace local;
     ComplexTensor output = conjugate(forward_coprime_dft(
-        conjugate(input), target_shape, alpha, backend, counters, &local));
+        conjugate(input),
+        target_shape,
+        alpha,
+        backend,
+        counters,
+        &local,
+        residual_options));
     local.inverse = true;
     if (trace != nullptr) {
         *trace = std::move(local);
@@ -285,7 +313,8 @@ ComplexTensor coprime_tensor_convolution_normalized(
     std::size_t alpha,
     const MultiplicationBackend& backend,
     CostCounters* counters,
-    CoprimeConvolutionTrace* trace) {
+    CoprimeConvolutionTrace* trace,
+    const ResidualGaussianTensorOptions* residual_options) {
     if (lhs.shape() != rhs.shape() || lhs.precision() != rhs.precision()) {
         throw std::invalid_argument("Proposition 5.3 inputs do not match");
     }
@@ -300,9 +329,23 @@ ComplexTensor coprime_tensor_convolution_normalized(
     CoprimeDftTrace rhs_trace;
     CoprimeDftTrace inverse_trace;
     ComplexTensor lhs_frequency = coprime_dft_normalized(
-        lhs, target_shape, alpha, backend, false, &lhs_counters, &lhs_trace);
+        lhs,
+        target_shape,
+        alpha,
+        backend,
+        false,
+        &lhs_counters,
+        &lhs_trace,
+        residual_options);
     ComplexTensor rhs_frequency = coprime_dft_normalized(
-        rhs, target_shape, alpha, backend, false, &rhs_counters, &rhs_trace);
+        rhs,
+        target_shape,
+        alpha,
+        backend,
+        false,
+        &rhs_counters,
+        &rhs_trace,
+        residual_options);
 
     std::vector<FixedComplex> products;
     products.reserve(lhs.size());
@@ -318,7 +361,8 @@ ComplexTensor coprime_tensor_convolution_normalized(
         backend,
         true,
         &inverse_counters,
-        &inverse_trace);
+        &inverse_trace,
+        residual_options);
 
     const BigUInt source_scale(static_cast<std::uint64_t>(lhs.size()));
     std::vector<FixedComplex> output_values;
@@ -396,6 +440,7 @@ ComplexTensor coprime_tensor_convolution_normalized(
             .alpha = alpha,
             .precision = lhs.precision(),
             .gamma = lhs_trace.gamma,
+            .residual_gaussian_inverse_used = residual_options != nullptr,
             .lhs_forward = std::move(lhs_trace),
             .rhs_forward = std::move(rhs_trace),
             .inverse = std::move(inverse_trace),

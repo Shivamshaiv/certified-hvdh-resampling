@@ -27,7 +27,7 @@ interchangeable with the candidate.
 |---|:---:|:---:|:---:|:---:|:---:|:---:|---|
 | Harvey--van der Hoeven (2021), proved method | ✓ |  |  | analytic bounds, not runtime intervals | ✓ |  | Exact target and certified Neumann route are prior art. |
 | Harvey--van der Hoeven \S4.4.2 / Harvey CTAC slides, proposed LU route | ✓ | ✓ |  |  | informal truncation discussion |  | Banded LU acceleration is explicitly prior art.  The repository now resolves exact breakdown/conditioning for one Woodbury realization, not every source-level error obligation. |
-| `mackeper/integer-multiplication` | ✓ | partial |  |  | fixed numerical truncation only | ✓ | Public HvH Gaussian-resampling code exists, but is dense ordinary floating point and uncertified. |
+| `mackeper/integer-multiplication` | partial/toy | partial |  |  | hard-coded numerical truncation only | ✓ | A public HvH implementation attempt exists, but the inspected path overwrites parameters with toy values, does not apply resampling symmetrically, falls through to an ordinary complex radix-two DFT product, and does not certify the result. |
 | Dutt--Rokhlin (1993) | related Gaussian resampling | ✓ |  | analytic approximation bound | ✓ | algorithm | Gaussian spreading/deconvolution and error analysis are prior art. |
 | Potts--Tasche (2021) | related NFFT | ✓ |  | rigorous analytic error bounds | ✓ |  | Uniform window-error theorems are prior art, but not a verified inverse solve. |
 | FINUFFT (2019--present) | related NUFFT | ✓ |  | rigorous kernel-error estimates, ordinary floating runtime | ✓ | ✓ | Fast high-accuracy Gaussian-adjacent NUFFT software is prior art. |
@@ -37,7 +37,7 @@ interchangeable with the candidate.
 | Cyclic/periodic banded solver literature |  | ✓ | ✓ | ordinarily no |  | some code/pseudocode | Banded plus low-rank wraparound is not new. |
 | Steinke--Sainudiin (2010); Gong et al. (2022) | exact multiplication, not HvH |  |  | ✓ for FFT rounding | ✓ | ✓ | Rigorous interval-transform multiplication is prior art. |
 | Hwang--Kim--Seo (2025) Nussbaumer artifact | exact polynomial multiplication | recursive convolution |  | exact arithmetic/testing, not interval solve | n/a | ✓ | Optimized Nussbaumer artifacts are prior art. |
-| Repository candidate at this audit | ✓ | ✓; exactly \(s(2w+1)\) retained entries | ✓ | ✓ via Arb balls | ✓ via explicit full-operator tail | ✓; reported 90/90 validation | The H+B+W+R+T+A composition, plus HvH-specific uniform core conditioning, was not located; priority remains unproved. |
+| Repository candidate at this audit | ✓ | ✓; exactly \(s(2w+1)\) retained entries | ✓ | ✓ via Arb balls | ✓ via explicit full-operator tail | ✓; reported 90/90 validation and a reduced relaxed Proposition-5.4 path | The H+B+W+R+T+A composition, plus finite accepted composition through reduced exact integer reconstruction, was not located; priority remains unproved and no recursive \(O(n\log n)\) result follows. |
 
 ### Conditioning and stability comparison
 
@@ -60,7 +60,7 @@ interchangeable with the candidate.
 | David Harvey and Joris van der Hoeven, [*Integer multiplication in time \(O(n\log n)\)*](https://doi.org/10.4007/annals.2021.193.2.4), *Annals of Mathematics* 193 (2021); [author PDF](https://www.texmacs.org/joris/nlogn/nlogn.pdf) | Theorems 4.1 and 4.2; Lemma 4.6; Proposition 4.7; \S\S4.4.2--4.4.3 | Defines the multidimensional Gaussian resampling problem and identity; normalizes the matrix as identity plus a small error; proves the inverse-norm control; gives a finite Neumann-series algorithm.  \S4.4.2 explicitly proposes LU as a faster alternative and sketches cost expectations while declining the intricate error analysis.  \S4.4.3 connects the construction to Dutt--Rokhlin. | This is the exact mathematical baseline.  The candidate may add a full-operator residual certificate and finite artifact, but cannot claim the operator, inverse bound, rigorous resampling, or LU idea. |
 | David Harvey, [*Integer multiplication in time \(O(n\log n)\)*, CTAC 2020 slides](https://web.maths.unsw.edu.au/~davidharvey/talks/ctac2020.pdf) | Printed slides 17, 36--37, 40--44 | Slide 17 reports only small/toy Gaussian-resampling implementations and work with Matthew Di Meglio.  Slides 36--37 predict favorable banded-LU numerical behavior and a per-right-hand-side cost on the order of \(tp^{1/2}\), and report that a proof was not found.  Slides 40--43 present the Neumann fallback.  Slide 44 poses rigorous LU behavior as an open problem. | Strongest counterevidence to “we invented the fast path.”  Proposition 5.1 plus standard DD error theory now resolves exact pivot breakdown and model-level guard precision for the repository's boundary-row Woodbury realization, but not a source-level fixed-point/ball error theorem for every operation proposed on slides 36--37. |
 | Harvey, [official \(O(n\log n)\) multiplication FAQ](https://web.maths.unsw.edu.au/~davidharvey/research/nlogn/index.html) | FAQ items 2 and 3 | States that the paper is not pseudocode, that implementation plans were not then concrete, and that crossover/parameter optimization is unknown. | Supports motivation, not priority.  It must not be cited as proving that no later or private implementation exists. |
-| [`mackeper/integer-multiplication`](https://github.com/mackeper/integer-multiplication/tree/09f2abd36ac4a0e2cbd066d238db7c16b53a5832), audited immutable commit `09f2abd36ac4a0e2cbd066d238db7c16b53a5832` | [`README.md`](https://github.com/mackeper/integer-multiplication/blob/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/README.md); [`src/gaussian_resampling.cpp`](https://github.com/mackeper/integer-multiplication/blob/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/src/gaussian_resampling.cpp) | A public attempt to implement the HvH algorithm, including Gaussian-resampling source.  The inspected file uses ordinary complex floating types, a fixed truncation value (`m = 10`), and dense matrix allocation. | Defeats “first public HvH/Gaussian-resampling code.”  It does not defeat the narrow residual-certificate claim. |
+| [`mackeper/integer-multiplication`](https://github.com/mackeper/integer-multiplication/tree/09f2abd36ac4a0e2cbd066d238db7c16b53a5832), audited immutable commit `09f2abd36ac4a0e2cbd066d238db7c16b53a5832` (2022-10-02) | [`README.md`](https://github.com/mackeper/integer-multiplication/blob/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/README.md); [`gaussian_resampling.cpp` lines 19--25](https://github.com/mackeper/integer-multiplication/blob/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/src/gaussian_resampling.cpp#L19-L25) and [222--225](https://github.com/mackeper/integer-multiplication/blob/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/src/gaussian_resampling.cpp#L222-L225); [`harvey_van_der_hoeven.cpp`](https://github.com/mackeper/integer-multiplication/blob/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/src/harvey_van_der_hoeven.cpp); [`main.cpp` lines 109--110](https://github.com/mackeper/integer-multiplication/blob/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/src/main.cpp#L109-L110); [`pdfs/`](https://github.com/mackeper/integer-multiplication/tree/09f2abd36ac4a0e2cbd066d238db7c16b53a5832/pdfs) | A genuine public attempt to implement HvH.  The Gaussian routine overwrites the computed bandwidth with `m=10` and its top-level entry overwrites `(s,t,a,p)` with `(10,13,2,100)`.  The nominal multiplier applies Agarwal--Cooley/Gaussian code only to the first operand, then performs an ordinary radix-two complex DFT convolution.  The GMP equality assertion for the HVDH output is commented out.  The project includes reports named `far_from_done` and `where_I_got_stuck`. | Decisive counterevidence to “first attempt” or “first public code.”  It is not a faithful end-to-end implementation, a certified inverse, or a certified multiplier, so it does not defeat the narrower full-tail residual-certificate or reduced relaxed-path claim. |
 
 ### 2. Gaussian resampling and rigorous NUFFT error analysis
 
@@ -133,6 +133,96 @@ must not present “Woodbury plus intervals” as the central new theorem.
 | Seonghyeon Hwang, Kyungbae Kim and Hwajeong Seo, *Multiplying Polynomials without Powerful Multiplication Instructions*, [TCHES 2025(1) artifact](https://artifacts.iacr.org/tches/2025/a1/), DOI [10.46586/tches.v2025.i1.160-202](https://doi.org/10.46586/tches.v2025.i1.160-202); [source repository](https://github.com/vincentvbh/PolyMul_Without_PowerfulMul) | Paper implementation/engineering sections; artifact `README`, examples, tests and benchmark scripts | Optimizes exact polynomial multiplication using Nussbaumer/Toom-style techniques and supplies a reproducible artifact. | Defeats “first optimized Nussbaumer implementation/artifact.”  It does not overlap the HvH inverse certificate. |
 | [`zn_poly` Nussbaumer tuning source](https://sources.debian.org/src/libzn-poly/0.8-1/nussbaumer-tune.c/) | `nussbaumer-tune.c` | Older public auto-tuning machinery for Nussbaumer multiplication. | Additional evidence that parameter-tuned Nussbaumer code is longstanding. |
 
+### 7. Full HvH recurrence, thresholds, multidimensional transforms and implementations
+
+| Primary source | Exact location inspected | What is already explicit | Remaining boundary |
+|---|---|---|---|
+| Harvey--van der Hoeven, [author PDF](https://www.texmacs.org/joris/nlogn/nlogn.pdf) | Theorem 1.1 and Introduction, author-PDF pp. 1--2 | Proves \(M(n)=O(n\log n)\) on a deterministic multitape Turing machine.  The authors state that the constants are effectively computable in principle, but that they neither minimize them nor exhibit a practical algorithm. | This is the asymptotic theorem; no new project may claim the \(O(n\log n)\) bound itself. |
+| Same | Remark 3.6 and Remark 3.7, author-PDF pp. 22--23 | The multidimensional complex transform must be done “all at once” to avoid an extraneous \(O(d)\) recurrence factor.  An alternative polynomial-transform route has the same complexity up to a constant factor. | A one-dimensional decomposition is not a faithful realization of the proved recurrence.  An implementation of either route is artifact work, not a new transform theorem. |
+| Henri Nussbaumer and Philippe Quandalle, [*Computation of Convolutions and Discrete Fourier Transforms by Polynomial Transforms*](https://doi.org/10.1147/rd.222.0134) (1978); Henri Nussbaumer, [*Fast polynomial transform algorithms for digital convolution*](https://doi.org/10.1109/TASSP.1980.1163372) (1980) | Polynomial-transform constructions for one- and multidimensional convolutions/DFTs; cited by HvH in the introduction and Remark 3.7 | Synthetic/polynomial transforms and the multidimensional Nussbaumer route are classical. | “First Nussbaumer/multidimensional FFT implementation” is false without a much narrower HvH-specific integration claim. |
+| Harvey--van der Hoeven | \S4.4.1, author-PDF pp. 34--35 | Nonintegral \(\alpha\) and \(\gcd(s,t)>1\) extensions are already outlined. | These parameter generalizations are not new targets. |
+| Harvey--van der Hoeven | \S4.4.2, author-PDF pp. 35--36 | The proved iterative inverse costs \(O(tp^{5/2+\delta}/(\alpha^3\theta))\), forcing \(\theta>p/\alpha^4\).  The authors already propose exploiting circular band structure with an LU precomputation of \(O(tp^{2+\delta}/\alpha^2)\), solves of \(O(tp^{3/2+\delta}/\alpha)\), the relaxed condition \(\theta>1/\alpha^2\), and \(\alpha=\Theta(1)\).  They also suggest \(1.25s<t<1.5s\) and practical sizes around \(2^{20}\) or \(2^{30}\). | The LU, circular-band, relaxed-gap and practical-ratio ideas are explicit prior art.  A uniform error theorem, source refinement, and certified implementation remain meaningful gaps. |
+| Harvey--van der Hoeven | \S4.4.3, author-PDF pp. 35--36 | Identifies the \(\alpha=\Theta(\sqrt p)\) specialization with Dutt--Rokhlin and asks whether the conjectural LU route can give \(O(t\log t+t\sqrt p)\), including in the general nonequispaced case. | A proof of the general bound would be a substantive theorem.  A finite HvH certificate does not by itself resolve this uniform open problem. |
+| Harvey--van der Hoeven | Propositions 5.2--5.4 and Corollary 5.5, author-PDF pp. 39--42 | The recursive coefficients are explicit: transform cost \((4T/r)M(3rp)+O(n\log n)\), convolution and multiplication cost \((12T/r)M(3rp)+O(n\log n)\), and, for \(\mathcal T(n)=M(n)/(n\log n)\), \(\mathcal T(n)<[1728/(d-1/2)]\mathcal T(3rp)+O(1)\). | The additive \(O(1)\) still hides the primitive and layout constants. |
+| Harvey--van der Hoeven | Proof of Theorem 1.1, author-PDF p. 42 | Chooses \(d=1729\), \(n_0=2^{1729^{12}}\), introduces an unspecified \(A>0\), relaxes \(1728/(1729-1/2)=3456/3457\) to \(0.9998=4999/5000\), and closes with \(C=\max(B,5000A)\). | The dimension, threshold, contraction and factor 5000 are inherited, not repository novelties.  A global numeric \(C\) also requires the base-range maximum \(B\). |
+| Harvey--van der Hoeven | \S5.4, author-PDF pp. 42--43 | Seven outlined changes reduce the recurrence numerator from 1728 to \(8+\varepsilon\): larger chunks/precision, tighter Kronecker packing, a fixed Bluestein multiplicand, closer primes, a more flexible \(T\), Gaussian integers, and modular/Crandall--Fagin reduction. | These optimization directions are prior art and retain \(O\)- and \(o(1)\)-terms; no finite optimized recurrence ledger is supplied. |
+| Harvey, [official FAQ](https://web.maths.unsw.edu.au/~davidharvey/research/nlogn/index.html) | FAQ items 2--3 | No pseudocode; crossover unknown; \(n_0\) is a proof threshold rather than a crossover; implied constants and serious optimization remain unknown. | Supports the implementation gap, but cannot exclude private or later work. |
+| Bhaskar Goyal, [*Fast Integer Multiplication using the Harvey--van der Hoeven algorithm*](https://www.cse.iitk.ac.in/users/nitin/theses/goyal-jul24.pdf) (2024) | pp. 10--11 | Repeats the unspecified \(A\), 0.9998 contraction, \(C=\max(B,5000A)\), and the LU/error-analysis issue. | Useful exposition, not an explicit-constant refinement or implementation. |
+| Harvey--van der Hoeven, [*Integer multiplication is at least as hard as matrix transposition*](https://arxiv.org/abs/2503.22848) (FOCS 2025) | Abstract and main reduction | Gives a conditional \(\Omega(n\log n)\) multiplication lower bound if binary matrix transposition has its expected \(\Omega(n^2\log n)\) multitape lower bound. | Does not prove unconditional optimality and does not refine the 2021 upper-bound implementation. |
+
+The [current van der Hoeven publication list](https://www.texmacs.org/joris/main/publs.html)
+through 2026 and [Harvey's public code page](https://web.maths.unsw.edu.au/~davidharvey/index.php?page=code)
+were also inspected.  They list adjacent NTT, base-case and arithmetic work but
+no later complete HvH implementation, numeric Corollary-5.5 ledger, or uniform
+Gaussian-LU refinement.  This is dated negative evidence, not an absence
+theorem.
+
+The 2026-08-14 follow-up searched combinations of `Harvey van der Hoeven`,
+`implementation`, `Gaussian resampling`, `Corollary 5.5`, `1728/(d-1/2)`,
+`3456/3457`, `explicit constant`, `multidimensional`, `Nussbaumer`, and
+`Matthew Di Meglio` across general web search, arXiv, GitHub repository results,
+GitLab project results, publisher/DOI pages, author pages and OpenAlex
+title/citation metadata.  The exact query strings and access limitations are
+preserved in [`NOVELTY_AUDIT.md`](NOVELTY_AUDIT.md#search-protocol-and-exact-query-record).
+No inspected result changed the claim boundary in this matrix.  In particular,
+the search cannot exclude private, unindexed, unpublished or differently named
+work, and unauthenticated global GitHub code search was not exhaustive.
+
+### 8. Audit of the supplied explicit-additive-constant report
+
+The supplied report names commit
+`6022d47f2843605b3ba036c541dc73f43e6c85e3` and a different
+`provable-nlogn-mul-explicit-A-v0.2.0.bundle`.  Neither source object is in the
+provided development bundle, this workspace, or the inspected public origin.
+The provided development bundle was separately verified as complete at head
+`efcf180808e95e7434e5969d66f625a3d6e97ab6`; it does not contain `6022d47`.
+Its reported tests, primitive ledger derivation, and statement that sixteen
+release blockers remain are therefore **UNVERIFIED**; the report does not
+enumerate those blockers, so this audit does not infer them.  See the separate
+[`EXTERNAL_EXPLICIT_A_AUDIT.md`](EXTERNAL_EXPLICIT_A_AUDIT.md).
+
+The arithmetic printed in the report is reproducible:
+
+\[
+1152+768+2+128+1+1+1=2053,
+\qquad
+A=2053\,2^{4096}<2^{4108},
+\]
+
+and
+
+\[
+\rho=\frac{3456}{3457}<\frac{4999}{5000}
+\]
+
+with cross-product margin 1543.  Conditional on every uninspected `PNM-TM-v1`
+primitive/family budget, this is a meaningful *macro-ledger implication*:
+the named nonrecursive ledger would replace Corollary 5.5's additive \(O(1)\)
+by that numeric envelope.  It is not yet a source-level or compiled-program
+theorem.
+
+Several parts are proof-engineering choices rather than intrinsic HvH
+constants: the master envelope \(H=2^{4096}\); rounding 2053 up to 4096; Toom
+arity \(2^{520}\), threshold \(2^{1100}\), exponents \(257/256\) and \(71/64\),
+the \(63/64\) rational contraction, and the grouping that produces 2053.  By
+contrast, \(K=1728\), \(d=1729\), \(n_0\), \(3456/3457\), its
+\(4999/5000\) relaxation, and the multiplier 5000 are already in HvH.
+
+Keeping the exact contraction gives the immediate tighter induction closure
+
+\[
+C\geq\max(B,3457A),
+\]
+
+instead of \(\max(B,5000A)\).  This is a factor \(5000/3457\) tightening and
+straightforward inherited algebra, not a new multiplication algorithm.  The
+base-range term \(B=\max_{2\leq n<n_0}\mathcal T(n)\) remains unevaluated, so
+neither envelope is a global leading constant.  The safest dated statement is
+only that no prior inspected source numerically instantiates Corollary 5.5's
+additive \(O(1)\) through a named replayable primitive ledger; the unavailable
+source prevents promoting the supplied report itself beyond a conditional,
+report-only claim.
+
 ## The exact gap that remains plausible
 
 After subtracting the prior art above, the narrow candidate gap is:
@@ -166,6 +256,23 @@ This supports a limited resolution of the exact-breakdown and model-conditioning
 part of HvH \S4.4.2 for this realization.  It is deliberately narrower than a
 complete resolution of \S4.4.2 or a new integer-multiplication complexity theorem.
 
+There is a second, integration-level gap.  The repository now composes every
+*accepted* relaxed inverse through the complete one-dimensional \(B\) map,
+tensorization, Propositions 5.2--5.3, and a reduced Proposition-5.4 exact
+integer reconstruction.  A dated search through 2026-08-14 located no earlier
+public artifact combining that relaxed accepted path with the normalized-HvH
+full-tail residual certificate.  This is the narrowest supportable software
+distinction.  The exercised profile is reduced, bounded to 144-bit operands,
+and reports `theorem_profile=false`; prime selection, uniform retry/cost, an
+asymptotically valid recursive parameter family, and recurrence closure remain
+open.  It therefore cannot
+be shortened to “first faithful HvH multiplier” or “implemented \(O(n\log n)\).”
+
+A distinct fixed Neumann-profile witness accepts one 336x336-bit Section-5
+child inside an 800x797-bit Section-5 root.  This is useful implementation
+evidence, not a priority claim: recursion is part of the published algorithm,
+the route is `theorem_profile=false`, and it supplies no uniform recurrence.
+
 ## Current artifact versus the claim
 
 The local Python implementation inspected during this audit includes a
@@ -193,6 +300,14 @@ coefficients, exact certificate identities, basis agreement with the private
 C++ table, infinite tails, and dense full-operator solution containment.  This
 adds finite cross-language and arithmetic diversity; it does not convert the
 artifact into a formal source-level proof.
+
+Separately, the C++ relaxed profile `(5,7)->(8,16)`, `alpha=2`, `p=256`, with
+bandwidths `(2,3)`, runs through Propositions 5.2--5.4 and agrees with an exact
+big-integer oracle through 144-bit operands.  Every published-Neumann predicate
+is false on this relaxed-only path.  These runs are `COMPUTATIONALLY VERIFIED`
+evidence that the certified inverse is genuinely composed into multiplication,
+not a theorem that the relaxed global recursion is valid or asymptotically
+contracting.
 
 ## Sources that would change the verdict
 

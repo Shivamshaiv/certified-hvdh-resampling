@@ -1,8 +1,9 @@
 # Certified HvH Resampling
 
-This repository implements a narrowly scoped but rigorous fast path for the
-one-dimensional Gaussian-resampling inverse in Harvey and van der Hoeven's
-integer-multiplication algorithm.  A sparse circular-banded LU/Woodbury solve
+This repository implements a rigorous residual-certified fast path for the
+Gaussian-resampling inverse in Harvey and van der Hoeven's integer-
+multiplication algorithm and composes it through a complete reduced
+Proposition-5.4 multiplication.  A sparse circular-banded LU/Woodbury solve
 produces an **untrusted** candidate.  The candidate is accepted only after an
 exact-integer or outward-rounded Arb computation certifies its residual against
 the **full, untruncated** normalized Gaussian operator.
@@ -21,6 +22,18 @@ where \(q\) bounds \(\|E\|_\infty\) and the proved Gaussian tail
 \(\Delta_w\) bounds \(\|N-N_w\|_\infty\).  Correctness therefore does not
 trust the numerical LU factorization, its pivot behavior, or its operation
 counter.
+
+The accepted radius is no longer isolated.  The implementation propagates it
+through `J0=N^-1/2`, `D0`, exact permutations, tensor axes, the normalized DFT,
+convolution, `2^gamma` scaling, and the final quarter-ULP reconstruction test.
+The complete one-axis bound is
+
+\[
+  \|\widehat Bz-Bz\| < (\lceil U/2\rceil+5)2^{-p},
+\]
+
+where `U` is the exact residual certificate's integer radius.  See
+[`docs/RESIDUAL_GAUSSIAN_COMPOSITION.md`](docs/RESIDUAL_GAUSSIAN_COMPOSITION.md).
 
 ## What is new here
 
@@ -49,6 +62,30 @@ with a rendered copy at
 The implementation still checks every returned result by residual; it does not
 turn this structural lemma into an unproved finite-precision success claim.
 
+The ordinary band, boundary solves, and Woodbury core are now prepared once
+per axis and reused across every tensor fibre.  Exact counters distinguish the
+one-time setup from per-right-hand-side work.  A relaxed-only executable
+profile, `(5,7)->(8,16)` with `alpha=2`, runs the actual splitting,
+Agarwal--Cooley, Gaussian, Bluestein/Nussbaumer, point-product, inverse, and
+exact-recovery path for operands through 144 bits.
+
+The forward Gaussian error is no longer stamped with the generic `p^2` budget.
+If a row retains `q` weights, the exact ledger proves
+
+\[
+ e_A < \left\lceil q\frac{3\alpha+1}{\alpha}\right\rceil+1
+ \quad\text{ULPs},
+ \]
+
+and propagates it with the exact map-norm cap from HvdH Lemma 4.5.  In the
+shipped `p=256` profile this gives `225` ULPs per axis and `394` ULPs after two
+axes.  The resulting finite trace passes the actual Proposition-5.2 and
+Proposition-5.3 numerical envelopes as well as the final `<1/4` recovery test.
+The paper's coarser dimension-absorption sufficient inequality still fails for
+this tiny `T=128` instance; that failed diagnostic is regression-tested.  The
+artifact is therefore a faithful finite operator/reconstruction witness, not a
+workstation-scale execution of the asymptotic theorem profile.
+
 Subject to the limitations recorded in the audit, the evidence-backed wording
 used for this release is:
 
@@ -71,6 +108,16 @@ listed prepublication checks are complete.
   uniform runtime or floating-point stability theorem.
 - The `--section5-toy` path exercises a reduced exact reconstruction pipeline
   only.  It prints `theorem_profile=false` and rejects operands above 144 bits.
+- The `--section5-residual` path is also a reduced `theorem_profile=false`
+  pipeline.  It deliberately uses parameters which fail the published
+  Neumann condition and accepts only residual-certified inverses.
+- The `--section5-recursive` path is a finite `theorem_profile=false` witness:
+  an 800-by-797-bit release case accepts a strictly smaller 336-by-336-bit
+  Section-5 child before reaching guarded schoolbook leaves.  It is not a
+  uniform recursive parameter family; see
+  [`docs/FINITE_RECURSIVE_WITNESS.md`](docs/FINITE_RECURSIVE_WITNESS.md).
+- The public Section-5 API rejects caller-supplied `theorem_profile=true`
+  records until an authenticated theorem-profile constructor exists.
 - The default `pnm_mul` command remains a transparent schoolbook multiplier.
 
 The exact claim boundary is maintained in
@@ -108,12 +155,16 @@ Current deterministic evidence:
 
 | Check | Result | Status |
 |---|---:|---|
-| Python unit/regression tests | 22/22 | `COMPUTATIONALLY VERIFIED` |
+| Python unit/regression tests | 35/35 | `COMPUTATIONALLY VERIFIED` |
 | Dense-Arb adversarial grid | 90/90 accepted and cross-checked | `COMPUTATIONALLY VERIFIED` |
 | Dense-oracle containment failures | 0 | `COMPUTATIONALLY VERIFIED` |
 | Worst candidate error / certified error bound | 0.87685491687548034 | diagnostic |
 | Sparse layout at \(s=127,w=3\) | exactly 889 stored band entries | `COMPUTATIONALLY VERIFIED` |
 | Cross-language C++/Arb replay | 4/4 exact records, 86 coefficients | `COMPUTATIONALLY VERIFIED` |
+| Complete-map C++/Arb replay | 5/5 records, six mutation regressions | `COMPUTATIONALLY VERIFIED` |
+| Forward-`A` C++/Arb replay | 4/4 axes, 48/48 rows, six mutation regressions | `COMPUTATIONALLY VERIFIED` |
+| Complete residual composition groups | 9/9 | `COMPUTATIONALLY VERIFIED` |
+| Relaxed Proposition-5.4 bigint oracle | exact through 144-bit profile limit | `COMPUTATIONALLY VERIFIED` |
 
 The cross-language check runs the C++ emitter
 `pnm_certificate_replay`, independently rebuilds the transcendental operator
@@ -121,6 +172,13 @@ with pinned Arb (including the even-\(s\) ties-up case), replays every integer
 certificate identity, encloses the infinite tail, and dense-solves the full
 operator.  It is deliberately described as finite replay evidence, not a
 source-correctness proof.
+
+A separate `pnm_forward_a_replay` emitter exposes the exact open-cutoff row
+plans and sharpened `A=S/2` ledgers.  Its independently coded 640-bit Arb
+checker sums the full periodic Gaussian, encloses every remaining translate,
+and verifies all 48 output rows for the two shipped axes at `p=104` and
+`p=256`.  This finite replay supports the new forward bound without converting
+it into a source-refinement or asymptotic claim.
 
 See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for the exact commands
 and trust boundary.
@@ -147,6 +205,18 @@ Exercise the explicitly non-theorem Section-5 toy pipeline:
 ./build/pnm_mul --section5-toy 123456789abcdef fedcba987654321
 ```
 
+Exercise the complete relaxed residual pipeline:
+
+```bash
+./build/pnm_mul --section5-residual 123456789abcdef fedcba987654321
+```
+
+Replay the genuine finite recursive witness against Python bigint:
+
+```bash
+python tools/verify_recursive_witness.py --binary ./build/pnm_mul
+```
+
 Install and test the Arb certificate layer in an isolated environment:
 
 ```bash
@@ -158,6 +228,11 @@ hvdh-cert-validate
 hvdh-cert-benchmark
 python -m hvdh_cert.validate_cpp_certificate_replay \
   --binary ./build/pnm_certificate_replay
+python -m hvdh_cert.validate_cpp_gaussian_composition \
+  --binary ./build/pnm_gaussian_composition_replay
+python -m hvdh_cert.validate_cpp_forward_a \
+  --binary ./build/pnm_forward_a_replay
+python tools/verify_external_explicit_a.py
 ```
 
 The benchmark command reports finite structural counts and timing diagnostics;

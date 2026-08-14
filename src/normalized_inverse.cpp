@@ -22,6 +22,15 @@ namespace {
     return lhs * rhs;
 }
 
+[[nodiscard]] std::size_t checked_add(std::size_t lhs,
+                                      std::size_t rhs,
+                                      const char* message) {
+    if (rhs > std::numeric_limits<std::size_t>::max() - lhs) {
+        throw std::overflow_error(message);
+    }
+    return lhs + rhs;
+}
+
 [[nodiscard]] BigUInt size_as_big(std::size_t value) {
     if constexpr (sizeof(std::size_t) > sizeof(std::uint64_t)) {
         if (value > static_cast<std::size_t>(
@@ -163,14 +172,12 @@ public:
              std::size_t width,
              std::size_t precision,
              const MultiplicationBackend& backend,
-             CostCounters* counters,
-             std::size_t& operations)
+             CostCounters* counters)
         : size_(size),
           width_(width),
           precision_(precision),
           backend_(backend),
           counters_(counters),
-          operations_(operations),
           rows_(size,
                 std::vector<SignedBigInt>(
                     checked_multiply(2U, width, "band width overflow") + 1U)) {}
@@ -203,7 +210,7 @@ public:
         return rows_[row][width_ - distance];
     }
 
-    void factor() {
+    void factor(std::size_t& operations) {
         for (std::size_t pivot_index = 0U; pivot_index < size_; ++pivot_index) {
             const SignedBigInt pivot = get(pivot_index, pivot_index);
             if (pivot.is_zero()) {
@@ -220,7 +227,7 @@ public:
                     precision_,
                     backend_,
                     counters_,
-                    &operations_);
+                    &operations);
                 at(row, pivot_index) = factor_value;
                 for (std::size_t column = pivot_index + 1U;
                      column <= last_column;
@@ -231,9 +238,9 @@ public:
                         precision_,
                         backend_,
                         counters_,
-                        &operations_);
+                        &operations);
                     at(row, column) -= update;
-                    ++operations_;
+                    ++operations;
                 }
             }
         }
@@ -294,7 +301,6 @@ private:
     std::size_t precision_;
     const MultiplicationBackend& backend_;
     CostCounters* counters_;
-    std::size_t& operations_;
     std::vector<std::vector<SignedBigInt>> rows_;
 };
 
@@ -383,6 +389,160 @@ void dense_factor(std::vector<std::vector<SignedBigInt>>& matrix,
 
 }  // namespace
 
+struct ResidualCertifiedNormalizedInverse::PreparedWoodbury {
+    PreparedWoodbury(
+        const NormalizedInverseParameters& parameters,
+        const std::vector<std::vector<BandEntry>>& band_rows,
+        const MultiplicationBackend& multiplication_backend,
+        CostCounters* cost_counters,
+        std::size_t& setup_operations)
+        : size(parameters.source),
+          width(parameters.band_width),
+          precision(parameters.precision),
+          backend(multiplication_backend),
+          counters(cost_counters),
+          ordinary(size, width, precision, multiplication_backend, cost_counters) {
+        const SignedBigInt one(1, BigUInt::power_of_two(precision));
+        for (std::size_t row = 0U; row < size; ++row) {
+            ordinary.at(row, row) = one;
+            for (const BandEntry& entry : band_rows[row]) {
+                const std::size_t distance =
+                    row > entry.column ? row - entry.column : entry.column - row;
+                if (distance <= width) {
+                    ordinary.at(row, entry.column) += entry.coefficient_scaled;
+                }
+            }
+        }
+        ordinary.factor(setup_operations);
+
+        boundary_rows.reserve(2U * width);
+        for (std::size_t row = 0U; row < width; ++row) {
+            boundary_rows.push_back(row);
+        }
+        for (std::size_t row = size - width; row < size; ++row) {
+            boundary_rows.push_back(row);
+        }
+        const std::size_t rank = boundary_rows.size();
+        corrections.resize(rank);
+        for (std::size_t correction_index = 0U;
+             correction_index < rank;
+             ++correction_index) {
+            const std::size_t row = boundary_rows[correction_index];
+            for (const BandEntry& entry : band_rows[row]) {
+                const std::size_t distance =
+                    row > entry.column ? row - entry.column : entry.column - row;
+                if (distance > width) {
+                    corrections[correction_index].emplace_back(
+                        entry.column, entry.coefficient_scaled);
+                }
+            }
+        }
+
+        inverse_u_columns.reserve(rank);
+        for (const std::size_t boundary_row : boundary_rows) {
+            std::vector<SignedBigInt> basis(size);
+            basis[boundary_row] = one;
+            inverse_u_columns.push_back(ordinary.solve(
+                basis, setup_operations));
+        }
+
+        core.assign(rank, std::vector<SignedBigInt>(rank));
+        for (std::size_t row = 0U; row < rank; ++row) {
+            for (std::size_t column = 0U; column < rank; ++column) {
+                SignedBigInt value = row == column ? one : SignedBigInt{};
+                for (const auto& [index, coefficient] : corrections[row]) {
+                    value += fixed_multiply(
+                        coefficient,
+                        inverse_u_columns[column][index],
+                        precision,
+                        backend,
+                        counters,
+                        &setup_operations);
+                    ++setup_operations;
+                }
+                core[row][column] = std::move(value);
+            }
+        }
+        dense_factor(
+            core,
+            precision,
+            backend,
+            counters,
+            setup_operations);
+    }
+
+    [[nodiscard]] std::vector<FixedComplex> solve(
+        const std::vector<FixedComplex>& right_hand_side,
+        std::size_t& rhs_operations) const {
+        const std::size_t rank = boundary_rows.size();
+        const auto solve_coordinate = [&](bool imaginary) {
+            std::vector<SignedBigInt> rhs;
+            rhs.reserve(size);
+            for (const auto& value : right_hand_side) {
+                rhs.push_back(
+                    imaginary ? value.imag_scaled() : value.real_scaled());
+            }
+            std::vector<SignedBigInt> base = ordinary.solve(rhs, rhs_operations);
+            std::vector<SignedBigInt> projected(rank);
+            for (std::size_t row = 0U; row < rank; ++row) {
+                SignedBigInt value;
+                for (const auto& [index, coefficient] : corrections[row]) {
+                    value += fixed_multiply(
+                        coefficient,
+                        base[index],
+                        precision,
+                        backend,
+                        counters,
+                        &rhs_operations);
+                    ++rhs_operations;
+                }
+                projected[row] = std::move(value);
+            }
+            const std::vector<SignedBigInt> core_solution = dense_solve(
+                core,
+                projected,
+                precision,
+                backend,
+                counters,
+                rhs_operations);
+            for (std::size_t row = 0U; row < size; ++row) {
+                for (std::size_t column = 0U; column < rank; ++column) {
+                    base[row] -= fixed_multiply(
+                        inverse_u_columns[column][row],
+                        core_solution[column],
+                        precision,
+                        backend,
+                        counters,
+                        &rhs_operations);
+                    ++rhs_operations;
+                }
+            }
+            return base;
+        };
+
+        std::vector<SignedBigInt> real = solve_coordinate(false);
+        std::vector<SignedBigInt> imaginary = solve_coordinate(true);
+        std::vector<FixedComplex> result;
+        result.reserve(size);
+        for (std::size_t row = 0U; row < size; ++row) {
+            result.emplace_back(
+                precision, std::move(real[row]), std::move(imaginary[row]));
+        }
+        return result;
+    }
+
+    std::size_t size;
+    std::size_t width;
+    std::size_t precision;
+    const MultiplicationBackend& backend;
+    CostCounters* counters;
+    BandedLu ordinary;
+    std::vector<std::size_t> boundary_rows;
+    std::vector<std::vector<std::pair<std::size_t, SignedBigInt>>> corrections;
+    std::vector<std::vector<SignedBigInt>> inverse_u_columns;
+    std::vector<std::vector<SignedBigInt>> core;
+};
+
 bool normalized_inverse_relaxed_certificate_domain(
     const NormalizedInverseParameters& parameters) {
     return relaxed_domain_impl(parameters);
@@ -405,6 +565,13 @@ std::string NormalizedInverseCertificate::summary() const {
         << ", residual_2p_units=" << residual_units.to_decimal()
         << ", error_p_units=" << solution_error_units.to_decimal()
         << ", budget_p_units=" << radius_budget_units.to_decimal()
+        << ", setup_operations=" << candidate_setup_operations
+        << ", setup_count=" << candidate_setup_count
+        << ", rhs_operations=" << candidate_rhs_operations
+        << ", cumulative_rhs_operations="
+        << cumulative_candidate_rhs_operations
+        << ", rhs_solve_count=" << candidate_rhs_solve_count
+        << ", setup_reused=" << (candidate_setup_reused ? "yes" : "no")
         << ", status=" << (accepted ? "COMPUTATIONALLY VERIFIED" : "REJECTED");
     return out.str();
 }
@@ -565,6 +732,26 @@ ResidualCertifiedNormalizedInverse::ResidualCertifiedNormalizedInverse(
         throw std::logic_error(
             "exact dyadic q bound cannot certify normalized inverse: q >= 1");
     }
+
+    // The LU factors, selector solves, and Woodbury core depend only on the
+    // system parameters.  Prepare them exactly once so all subsequent tensor
+    // fibres/right-hand sides pay only triangular solves and corrections.
+    candidate_setup_count_ = 1U;
+    try {
+        prepared_woodbury_ = std::make_shared<PreparedWoodbury>(
+            parameters_,
+            band_rows_,
+            backend_,
+            counters_,
+            candidate_setup_operations_);
+        candidate_setup_succeeded_ = true;
+    } catch (const std::runtime_error&) {
+        // Candidate generation is deliberately outside the trust boundary.
+        // Preserve the old fallback semantics: solve() will certify a zero
+        // fast candidate and may use Neumann only on its stronger domain.
+        prepared_woodbury_.reset();
+        candidate_setup_succeeded_ = false;
+    }
 }
 
 void ResidualCertifiedNormalizedInverse::require_vector_domain(
@@ -677,143 +864,11 @@ ResidualCertifiedNormalizedInverse::verify_candidate(
 std::vector<FixedComplex>
 ResidualCertifiedNormalizedInverse::woodbury_candidate(
     const std::vector<FixedComplex>& right_hand_side,
-    std::size_t& precompute_operations,
     std::size_t& rhs_operations) const {
-    const std::size_t size = parameters_.source;
-    const std::size_t width = parameters_.band_width;
-    const std::size_t precision = parameters_.precision;
-    const SignedBigInt one(1, BigUInt::power_of_two(precision));
-
-    BandedLu ordinary(
-        size,
-        width,
-        precision,
-        backend_,
-        counters_,
-        precompute_operations);
-    for (std::size_t row = 0U; row < size; ++row) {
-        ordinary.at(row, row) = one;
-        for (const BandEntry& entry : band_rows_[row]) {
-            const std::size_t distance =
-                row > entry.column ? row - entry.column : entry.column - row;
-            if (distance <= width) {
-                ordinary.at(row, entry.column) += entry.coefficient_scaled;
-            }
-        }
+    if (!prepared_woodbury_) {
+        throw std::runtime_error("prepared Woodbury candidate is unavailable");
     }
-    ordinary.factor();
-
-    std::vector<std::size_t> boundary_rows;
-    boundary_rows.reserve(2U * width);
-    for (std::size_t row = 0U; row < width; ++row) {
-        boundary_rows.push_back(row);
-    }
-    for (std::size_t row = size - width; row < size; ++row) {
-        boundary_rows.push_back(row);
-    }
-    const std::size_t rank = boundary_rows.size();
-    std::vector<std::vector<std::pair<std::size_t, SignedBigInt>>> corrections(rank);
-    for (std::size_t correction_index = 0U;
-         correction_index < rank;
-         ++correction_index) {
-        const std::size_t row = boundary_rows[correction_index];
-        for (const BandEntry& entry : band_rows_[row]) {
-            const std::size_t distance =
-                row > entry.column ? row - entry.column : entry.column - row;
-            if (distance > width) {
-                corrections[correction_index].emplace_back(
-                    entry.column, entry.coefficient_scaled);
-            }
-        }
-    }
-
-    std::vector<std::vector<SignedBigInt>> inverse_u_columns;
-    inverse_u_columns.reserve(rank);
-    for (const std::size_t boundary_row : boundary_rows) {
-        std::vector<SignedBigInt> basis(size);
-        basis[boundary_row] = one;
-        inverse_u_columns.push_back(ordinary.solve(
-            basis, precompute_operations));
-    }
-
-    std::vector<std::vector<SignedBigInt>> core(
-        rank, std::vector<SignedBigInt>(rank));
-    for (std::size_t row = 0U; row < rank; ++row) {
-        for (std::size_t column = 0U; column < rank; ++column) {
-            SignedBigInt value = row == column ? one : SignedBigInt{};
-            for (const auto& [index, coefficient] : corrections[row]) {
-                value += fixed_multiply(
-                    coefficient,
-                    inverse_u_columns[column][index],
-                    precision,
-                    backend_,
-                    counters_,
-                    &precompute_operations);
-                ++precompute_operations;
-            }
-            core[row][column] = std::move(value);
-        }
-    }
-    dense_factor(
-        core,
-        precision,
-        backend_,
-        counters_,
-        precompute_operations);
-
-    const auto solve_coordinate = [&](bool imaginary) {
-        std::vector<SignedBigInt> rhs;
-        rhs.reserve(size);
-        for (const auto& value : right_hand_side) {
-            rhs.push_back(imaginary ? value.imag_scaled() : value.real_scaled());
-        }
-        std::vector<SignedBigInt> base = ordinary.solve(rhs, rhs_operations);
-        std::vector<SignedBigInt> projected(rank);
-        for (std::size_t row = 0U; row < rank; ++row) {
-            SignedBigInt value;
-            for (const auto& [index, coefficient] : corrections[row]) {
-                value += fixed_multiply(
-                    coefficient,
-                    base[index],
-                    precision,
-                    backend_,
-                    counters_,
-                    &rhs_operations);
-                ++rhs_operations;
-            }
-            projected[row] = std::move(value);
-        }
-        const std::vector<SignedBigInt> core_solution = dense_solve(
-            core,
-            projected,
-            precision,
-            backend_,
-            counters_,
-            rhs_operations);
-        for (std::size_t row = 0U; row < size; ++row) {
-            for (std::size_t column = 0U; column < rank; ++column) {
-                base[row] -= fixed_multiply(
-                    inverse_u_columns[column][row],
-                    core_solution[column],
-                    precision,
-                    backend_,
-                    counters_,
-                    &rhs_operations);
-                ++rhs_operations;
-            }
-        }
-        return base;
-    };
-
-    std::vector<SignedBigInt> real = solve_coordinate(false);
-    std::vector<SignedBigInt> imaginary = solve_coordinate(true);
-    std::vector<FixedComplex> result;
-    result.reserve(size);
-    for (std::size_t row = 0U; row < size; ++row) {
-        result.emplace_back(
-            precision, std::move(real[row]), std::move(imaginary[row]));
-    }
-    return result;
+    return prepared_woodbury_->solve(right_hand_side, rhs_operations);
 }
 
 std::vector<FixedComplex>
@@ -861,24 +916,41 @@ NormalizedInverseCertificate ResidualCertifiedNormalizedInverse::solve(
             "maximum Neumann term count must leave an increment sentinel");
     }
 
+    const auto attach_prepared_statistics =
+        [&](NormalizedInverseCertificate& certificate) {
+            certificate.candidate_precompute_operations =
+                candidate_setup_operations_;
+            certificate.candidate_setup_operations =
+                candidate_setup_operations_;
+            certificate.candidate_setup_count = candidate_setup_count_;
+            certificate.candidate_setup_succeeded =
+                candidate_setup_succeeded_;
+            certificate.candidate_setup_reused =
+                candidate_setup_succeeded_ && candidate_rhs_solve_count_ > 1U;
+            certificate.candidate_rhs_solve_count =
+                candidate_rhs_solve_count_;
+            certificate.cumulative_candidate_rhs_operations =
+                cumulative_candidate_rhs_operations_;
+        };
+
     NormalizedInverseCertificate fast_certificate;
     bool have_fast_certificate = false;
+    std::size_t prepared_rhs_operations = 0U;
+    if (prepared_woodbury_) {
+        candidate_rhs_solve_count_ = checked_add(
+            candidate_rhs_solve_count_,
+            1U,
+            "prepared RHS solve counter overflow");
+    }
     try {
-        std::size_t precompute_operations = 0U;
-        std::size_t rhs_operations = 0U;
         std::vector<FixedComplex> candidate = woodbury_candidate(
-            right_hand_side, precompute_operations, rhs_operations);
+            right_hand_side, prepared_rhs_operations);
         fast_certificate = verify_candidate(
             right_hand_side,
             candidate,
             radius_budget_units,
             NormalizedCandidateMethod::banded_woodbury_lu);
-        fast_certificate.candidate_precompute_operations = precompute_operations;
-        fast_certificate.candidate_rhs_operations = rhs_operations;
         have_fast_certificate = true;
-        if (fast_certificate.accepted) {
-            return fast_certificate;
-        }
     } catch (const std::runtime_error&) {
         // Candidate generation is not trusted.  Certify an explicit zero
         // candidate so even this failure has a sound residual record.
@@ -892,8 +964,17 @@ NormalizedInverseCertificate ResidualCertifiedNormalizedInverse::solve(
             NormalizedCandidateMethod::banded_woodbury_lu);
         have_fast_certificate = true;
     }
+    cumulative_candidate_rhs_operations_ = checked_add(
+        cumulative_candidate_rhs_operations_,
+        prepared_rhs_operations,
+        "cumulative prepared RHS operation counter overflow");
+    fast_certificate.candidate_rhs_operations = prepared_rhs_operations;
+    attach_prepared_statistics(fast_certificate);
     if (!have_fast_certificate) {
         throw std::logic_error("normalized inverse failed to produce a fast certificate");
+    }
+    if (fast_certificate.accepted) {
+        return fast_certificate;
     }
 
     // The residual certificate is valid on the relaxed Lemma-4.6 domain.  The
@@ -930,6 +1011,7 @@ NormalizedInverseCertificate ResidualCertifiedNormalizedInverse::solve(
             radius_budget_units,
             NormalizedCandidateMethod::neumann_fallback);
         latest.candidate_rhs_operations = rhs_operations;
+        attach_prepared_statistics(latest);
         latest.neumann_terms = term_index;
         latest.fallback_was_permitted = true;
         if (latest.accepted) {

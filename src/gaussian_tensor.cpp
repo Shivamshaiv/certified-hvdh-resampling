@@ -28,6 +28,29 @@ namespace {
     return lhs * rhs;
 }
 
+[[nodiscard]] BigUInt ceil_div_big(const BigUInt& numerator,
+                                   const BigUInt& denominator) {
+    if (denominator.is_zero()) {
+        throw std::domain_error("Gaussian tensor certificate division by zero");
+    }
+    auto [quotient, remainder] = BigUInt::div_mod(numerator, denominator);
+    if (!remainder.is_zero()) {
+        quotient.add_small(1U);
+    }
+    return quotient;
+}
+
+void maximize_error(ErrorBound& aggregate, const ErrorBound& value) {
+    if (aggregate.units < value.units) {
+        aggregate = value;
+    } else if (aggregate.units == value.units) {
+        // The maximum of two equal numerical bounds is strict only when both
+        // constituent bounds are strict.  If aggregate is already larger,
+        // its own strictness is the only relevant one.
+        aggregate.strict = aggregate.strict && value.strict;
+    }
+}
+
 [[nodiscard]] std::vector<std::size_t> decode_index(
     std::size_t flat,
     const std::vector<std::size_t>& shape) {
@@ -243,14 +266,94 @@ void accumulate_map_trace(GaussianMapTrace& aggregate,
         aggregate.parameter_certificate_holds && value.parameter_certificate_holds;
     aggregate.source_tail_certificate_holds =
         aggregate.source_tail_certificate_holds && value.source_tail_certificate_holds;
+    aggregate.source_term_count_certificate_holds =
+        aggregate.source_term_count_certificate_holds &&
+        value.source_term_count_certificate_holds;
+    aggregate.source_exponential_certificates_hold =
+        aggregate.source_exponential_certificates_hold &&
+        value.source_exponential_certificates_hold;
+    aggregate.source_error_certificate_holds =
+        aggregate.source_error_certificate_holds &&
+        value.source_error_certificate_holds;
+    aggregate.source_map_norm_certificate_holds =
+        aggregate.source_map_norm_certificate_holds &&
+        value.source_map_norm_certificate_holds;
+    aggregate.source_error_implies_16p =
+        aggregate.source_error_implies_16p &&
+        value.source_error_implies_16p;
     aggregate.inverse_tail_certificate_holds =
         aggregate.inverse_tail_certificate_holds && value.inverse_tail_certificate_holds;
     aggregate.neumann_tail_certificate_holds =
         aggregate.neumann_tail_certificate_holds && value.neumann_tail_certificate_holds;
+    aggregate.residual_inverse_used =
+        aggregate.residual_inverse_used || value.residual_inverse_used;
+    aggregate.inverse_solution_certificate_holds =
+        aggregate.inverse_solution_certificate_holds &&
+        value.inverse_solution_certificate_holds;
+    aggregate.half_candidate_in_unit_disk =
+        aggregate.half_candidate_in_unit_disk &&
+        value.half_candidate_in_unit_disk;
+    aggregate.diagonal_weight_certificate_holds =
+        aggregate.diagonal_weight_certificate_holds &&
+        value.diagonal_weight_certificate_holds;
+    aggregate.map_norm_certificate_holds =
+        aggregate.map_norm_certificate_holds && value.map_norm_certificate_holds;
     aggregate.tape_bound_holds =
         aggregate.tape_bound_holds && value.tape_bound_holds;
+    aggregate.complete_tape_cost_certificate_holds =
+        aggregate.complete_tape_cost_certificate_holds &&
+        value.complete_tape_cost_certificate_holds;
     aggregate.all_outputs_in_unit_disk =
         aggregate.all_outputs_in_unit_disk && value.all_outputs_in_unit_disk;
+    aggregate.maximum_source_retained_terms = std::max(
+        aggregate.maximum_source_retained_terms,
+        value.maximum_source_retained_terms);
+    aggregate.maximum_source_coefficient_error_units = std::max(
+        aggregate.maximum_source_coefficient_error_units,
+        value.maximum_source_coefficient_error_units);
+    aggregate.maximum_source_product_rounding_error_units = std::max(
+        aggregate.maximum_source_product_rounding_error_units,
+        value.maximum_source_product_rounding_error_units);
+    aggregate.source_tail_error_units = std::max(
+        aggregate.source_tail_error_units, value.source_tail_error_units);
+    aggregate.source_map_norm_upper_units = std::max(
+        aggregate.source_map_norm_upper_units,
+        value.source_map_norm_upper_units);
+    aggregate.inverse_solution_error_units = std::max(
+        aggregate.inverse_solution_error_units,
+        value.inverse_solution_error_units);
+    aggregate.half_inverse_error_units = std::max(
+        aggregate.half_inverse_error_units,
+        value.half_inverse_error_units);
+    aggregate.half_candidate_norm_units = std::max(
+        aggregate.half_candidate_norm_units,
+        value.half_candidate_norm_units);
+    aggregate.maximum_diagonal_weight_units = std::max(
+        aggregate.maximum_diagonal_weight_units,
+        value.maximum_diagonal_weight_units);
+    aggregate.maximum_diagonal_weight_error_units = std::max(
+        aggregate.maximum_diagonal_weight_error_units,
+        value.maximum_diagonal_weight_error_units);
+    aggregate.map_norm_upper_units = std::max(
+        aggregate.map_norm_upper_units, value.map_norm_upper_units);
+    if (aggregate.normalized_inverse.solution_error_units <
+        value.normalized_inverse.solution_error_units) {
+        aggregate.normalized_inverse = value.normalized_inverse;
+    }
+    aggregate.normalized_inverse.candidate_setup_reused =
+        aggregate.normalized_inverse.candidate_setup_reused ||
+        value.normalized_inverse.candidate_setup_reused;
+    aggregate.normalized_inverse.candidate_rhs_solve_count = std::max(
+        aggregate.normalized_inverse.candidate_rhs_solve_count,
+        value.normalized_inverse.candidate_rhs_solve_count);
+    aggregate.normalized_inverse.cumulative_candidate_rhs_operations = std::max(
+        aggregate.normalized_inverse.cumulative_candidate_rhs_operations,
+        value.normalized_inverse.cumulative_candidate_rhs_operations);
+    maximize_error(aggregate.a_error, value.a_error);
+    maximize_error(aggregate.e_error, value.e_error);
+    maximize_error(aggregate.j_error, value.j_error);
+    maximize_error(aggregate.d_error, value.d_error);
+    maximize_error(aggregate.output_error, value.output_error);
 }
 
 [[nodiscard]] ExposedAxis transform_axis(
@@ -262,23 +365,21 @@ void accumulate_map_trace(GaussianMapTrace& aggregate,
     bool apply_a,
     std::size_t alpha,
     std::size_t precision,
-    const MultiplicationBackend& backend,
-    CostCounters* counters,
+    GaussianResampler1D& resampler,
     GaussianTensorTrace& trace) {
     ExposedAxis exposed = expose_axis(shape, values, axis, trace);
     if (exposed.shape.back() != source_extent) {
         throw std::logic_error("exposed Gaussian axis has unexpected extent");
     }
     const std::size_t lines = exposed.values.size() / source_extent;
-    GaussianResampler1D resampler(
-        GaussianParameters{
-            .source = apply_a ? source_extent : target_extent,
-            .target = apply_a ? target_extent : source_extent,
-            .alpha = alpha,
-            .precision = precision,
-        },
-        backend,
-        counters);
+    if (resampler.parameters().source !=
+            (apply_a ? source_extent : target_extent) ||
+        resampler.parameters().target !=
+            (apply_a ? target_extent : source_extent) ||
+        resampler.parameters().alpha != alpha ||
+        resampler.parameters().precision != precision) {
+        throw std::logic_error("prepared Gaussian axis parameters do not match");
+    }
 
     std::vector<FixedComplex> transformed;
     const std::size_t output_extent = target_extent;
@@ -326,6 +427,9 @@ std::string GaussianTensorTrace::summary() const {
         << ", layout_moves=" << layout_sort_moves << "/" << layout_move_bound
         << ", layout=" << (layout_bound_holds ? "PASS" : "FAIL")
         << ", axes=" << (all_axis_certificates_hold ? "PASS" : "FAIL")
+        << ", inverse=" << (residual_inverse_used ? "residual" : "published")
+        << ", composition="
+        << (composed_error_certificate_holds ? "PASS" : "FAIL")
         << ", unit_disk=" << (all_outputs_in_unit_disk ? "PASS" : "FAIL")
         << ", error=" << output_error.to_string();
     return out.str();
@@ -347,8 +451,9 @@ GaussianTensorResampler::GaussianTensorResampler(
     if (source_shape_.empty() || source_shape_.size() != target_shape_.size()) {
         throw std::invalid_argument("Gaussian tensor shapes must have equal positive rank");
     }
+    axis_resamplers_.reserve(source_shape_.size());
     for (std::size_t axis = 0U; axis < source_shape_.size(); ++axis) {
-        GaussianResampler1D check(
+        axis_resamplers_.push_back(std::make_unique<GaussianResampler1D>(
             GaussianParameters{
                 .source = source_shape_[axis],
                 .target = target_shape_[axis],
@@ -356,8 +461,54 @@ GaussianTensorResampler::GaussianTensorResampler(
                 .precision = precision_,
             },
             backend_,
-            counters_);
-        (void)check;
+            counters_));
+    }
+}
+
+GaussianTensorResampler::GaussianTensorResampler(
+    std::vector<std::size_t> source_shape,
+    std::vector<std::size_t> target_shape,
+    std::size_t alpha,
+    std::size_t precision,
+    ResidualGaussianTensorOptions residual_options,
+    const MultiplicationBackend& backend,
+    CostCounters* counters)
+    : source_shape_(std::move(source_shape)),
+      target_shape_(std::move(target_shape)),
+      alpha_(alpha),
+      precision_(precision),
+      backend_(backend),
+      counters_(counters),
+      residual_options_(std::move(residual_options)) {
+    if (source_shape_.empty() || source_shape_.size() != target_shape_.size()) {
+        throw std::invalid_argument("Gaussian tensor shapes must have equal positive rank");
+    }
+    if (residual_options_->band_widths.size() != source_shape_.size()) {
+        throw std::invalid_argument(
+            "residual Gaussian tensor requires one band width per axis");
+    }
+    if (residual_options_->maximum_neumann_terms == 0U) {
+        throw std::invalid_argument(
+            "residual Gaussian tensor Neumann cap must be positive");
+    }
+    axis_resamplers_.reserve(source_shape_.size());
+    for (std::size_t axis = 0U; axis < source_shape_.size(); ++axis) {
+        axis_resamplers_.push_back(std::make_unique<GaussianResampler1D>(
+            GaussianParameters{
+                .source = source_shape_[axis],
+                .target = target_shape_[axis],
+                .alpha = alpha_,
+                .precision = precision_,
+            },
+            ResidualGaussianInverseOptions{
+                .band_width = residual_options_->band_widths[axis],
+                .inverse_radius_budget_units =
+                    residual_options_->inverse_radius_budget_units,
+                .maximum_neumann_terms =
+                    residual_options_->maximum_neumann_terms,
+            },
+            backend_,
+            counters_));
     }
 }
 
@@ -394,8 +545,7 @@ ComplexTensor GaussianTensorResampler::apply_A(
             true,
             alpha_,
             precision_,
-            backend_,
-            counters_,
+            *axis_resamplers_[axis],
             local);
     }
     const std::size_t target_total = tensor_size_checked(target_shape_);
@@ -411,17 +561,34 @@ ComplexTensor GaussianTensorResampler::apply_A(
     local.layout_bound_holds = local.layout_sort_moves <= local.layout_move_bound;
     local.all_axis_certificates_hold = std::all_of(
         local.axes.begin(), local.axes.end(), [](const GaussianMapTrace& axis) {
-            return axis.parameter_certificate_holds && axis.source_tail_certificate_holds &&
-                   axis.inverse_tail_certificate_holds &&
-                   axis.neumann_tail_certificate_holds && axis.tape_bound_holds;
+            return axis.parameter_certificate_holds &&
+                   axis.source_tail_certificate_holds &&
+                   axis.source_term_count_certificate_holds &&
+                   axis.source_exponential_certificates_hold &&
+                   axis.source_error_certificate_holds &&
+                   axis.source_map_norm_certificate_holds &&
+                   axis.source_error_implies_16p &&
+                   axis.tape_bound_holds;
         });
     local.all_outputs_in_unit_disk = std::all_of(
         state.values.begin(), state.values.end(), [&](const FixedComplex& value) {
             return value.is_in_closed_unit_disk(backend_, counters_);
         });
-    local.output_error = ErrorBound{
-        dimension_error(source_shape_.size(), precision_), true};
+    const BigUInt one = BigUInt::power_of_two(precision_);
+    BigUInt composed_units;
+    for (const GaussianMapTrace& axis : local.axes) {
+        const BigUInt propagated = ceil_div_big(
+            BigUInt::multiply_schoolbook(
+                axis.source_map_norm_upper_units, composed_units),
+            one);
+        composed_units = propagated + axis.output_error.units;
+    }
+    local.output_error = ErrorBound{std::move(composed_units), true};
+    local.composed_error_certificate_holds =
+        local.output_error.units <=
+        dimension_error(source_shape_.size(), precision_);
     if (!local.layout_bound_holds || !local.all_axis_certificates_hold ||
+        !local.composed_error_certificate_holds ||
         !local.all_outputs_in_unit_disk) {
         throw std::logic_error("Gaussian tensor A certificate failed: " + local.summary());
     }
@@ -455,8 +622,7 @@ ComplexTensor GaussianTensorResampler::apply_B(
             false,
             alpha_,
             precision_,
-            backend_,
-            counters_,
+            *axis_resamplers_[axis],
             local);
     }
     const std::size_t target_total = tensor_size_checked(target_shape_);
@@ -470,19 +636,46 @@ ComplexTensor GaussianTensorResampler::apply_B(
         checked_add(log_total, 3U, "layout bound overflow"),
         "layout bound overflow");
     local.layout_bound_holds = local.layout_sort_moves <= local.layout_move_bound;
+    local.residual_inverse_used = residual_options_.has_value();
     local.all_axis_certificates_hold = std::all_of(
-        local.axes.begin(), local.axes.end(), [](const GaussianMapTrace& axis) {
-            return axis.parameter_certificate_holds && axis.source_tail_certificate_holds &&
-                   axis.inverse_tail_certificate_holds &&
-                   axis.neumann_tail_certificate_holds && axis.tape_bound_holds;
+        local.axes.begin(), local.axes.end(), [&](const GaussianMapTrace& axis) {
+            const bool inverse_holds = residual_options_.has_value()
+                ? axis.residual_inverse_used &&
+                      axis.inverse_solution_certificate_holds &&
+                      axis.half_candidate_in_unit_disk &&
+                      axis.diagonal_weight_certificate_holds &&
+                      axis.map_norm_certificate_holds
+                : axis.neumann_tail_certificate_holds;
+            return axis.parameter_certificate_holds &&
+                   axis.source_tail_certificate_holds &&
+                   axis.inverse_tail_certificate_holds && inverse_holds &&
+                   axis.tape_bound_holds;
         });
     local.all_outputs_in_unit_disk = std::all_of(
         state.values.begin(), state.values.end(), [&](const FixedComplex& value) {
             return value.is_in_closed_unit_disk(backend_, counters_);
         });
-    local.output_error = ErrorBound{
-        dimension_error(source_shape_.size(), precision_), true};
+    if (residual_options_.has_value()) {
+        const BigUInt one = BigUInt::power_of_two(precision_);
+        BigUInt composed_units;
+        for (const GaussianMapTrace& axis : local.axes) {
+            const BigUInt propagated = ceil_div_big(
+                BigUInt::multiply_schoolbook(
+                    axis.map_norm_upper_units, composed_units),
+                one);
+            composed_units = propagated + axis.output_error.units;
+        }
+        local.output_error = ErrorBound{std::move(composed_units), true};
+        local.composed_error_certificate_holds =
+            local.output_error.units <=
+            dimension_error(source_shape_.size(), precision_);
+    } else {
+        local.output_error = ErrorBound{
+            dimension_error(source_shape_.size(), precision_), true};
+        local.composed_error_certificate_holds = true;
+    }
     if (!local.layout_bound_holds || !local.all_axis_certificates_hold ||
+        !local.composed_error_certificate_holds ||
         !local.all_outputs_in_unit_disk) {
         throw std::logic_error("Gaussian tensor B certificate failed: " + local.summary());
     }

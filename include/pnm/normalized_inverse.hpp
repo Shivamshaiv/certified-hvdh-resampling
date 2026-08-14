@@ -4,6 +4,7 @@
 #include "pnm/real_exp.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -56,8 +57,24 @@ struct NormalizedInverseCertificate {
     NormalizedInverseParameters parameters;
     NormalizedCandidateMethod candidate_method =
         NormalizedCandidateMethod::externally_supplied;
+    // `candidate_precompute_operations` is retained as the serialized legacy
+    // name for the one-time prepared setup cost.  It is always equal to
+    // `candidate_setup_operations`; neither counter is charged again when a
+    // second right-hand side is solved by the same object.
     std::size_t candidate_precompute_operations = 0U;
+    std::size_t candidate_setup_operations = 0U;
+    std::size_t candidate_setup_count = 0U;
+    bool candidate_setup_succeeded = false;
+    bool candidate_setup_reused = false;
+    // Work for the candidate represented by this certificate.  For the fast
+    // method this is one prepared solve; for a fallback certificate it is the
+    // work in the displayed truncated-Neumann candidate.
     std::size_t candidate_rhs_operations = 0U;
+    // Cumulative prepared-solve counters, excluding fallback work and exact
+    // residual verification.  These make setup amortization directly
+    // testable without trusting wall-clock measurements.
+    std::size_t candidate_rhs_solve_count = 0U;
+    std::size_t cumulative_candidate_rhs_operations = 0U;
     std::size_t neumann_terms = 0U;
     bool relaxed_certificate_domain_holds = false;
     bool published_neumann_domain_holds = false;
@@ -121,6 +138,8 @@ public:
             NormalizedCandidateMethod::externally_supplied) const;
 
 private:
+    struct PreparedWoodbury;
+
     struct BandEntry {
         std::ptrdiff_t displacement = 0;
         std::size_t column = 0U;
@@ -129,7 +148,6 @@ private:
 
     [[nodiscard]] std::vector<FixedComplex> woodbury_candidate(
         const std::vector<FixedComplex>& right_hand_side,
-        std::size_t& precompute_operations,
         std::size_t& rhs_operations) const;
     [[nodiscard]] std::vector<FixedComplex> neumann_step(
         const std::vector<FixedComplex>& value,
@@ -147,6 +165,12 @@ private:
     BigUInt omitted_tail_units_;
     BigUInt matrix_error_units_;
     BigUInt q_upper_units_;
+    std::shared_ptr<const PreparedWoodbury> prepared_woodbury_;
+    std::size_t candidate_setup_operations_ = 0U;
+    std::size_t candidate_setup_count_ = 0U;
+    bool candidate_setup_succeeded_ = false;
+    std::size_t candidate_rhs_solve_count_ = 0U;
+    std::size_t cumulative_candidate_rhs_operations_ = 0U;
 };
 
 }  // namespace pnm

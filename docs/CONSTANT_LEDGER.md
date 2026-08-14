@@ -37,8 +37,9 @@ S = s1...sd
 1/2 < S/T < 1.
 ```
 
-The implementation of these selectors is still pending.  They are listed here so
-that no later module invents incompatible conventions.
+The baseline host-representable selectors and their integer inequalities are
+implemented in `section5_parameters.cpp`.  A uniform theorem-scale prime
+selection/cost refinement remains pending.
 
 ## Numerical bounds to instantiate
 
@@ -71,11 +72,38 @@ At `d=1729`, the exact coefficient is
 3456/3457 = 0.999710... < 4999/5000.
 ```
 
-Thus, once the additive term is bounded by an explicit constant `A`, choosing
-`C >= 5000 A` closes the induction.  The executable certificate checks the exact
-cross multiplication, rather than relying on a floating-point decimal.
+Thus, once the additive term is bounded by an explicit constant `A`, the
+paper's rounded choice `C >= 5000 A` closes the induction.  Retaining the exact
+coefficient gives the strictly tighter condition
+
+```text
+C >= 3457 A,
+```
+
+because `1/(1-3456/3457)=3457`.  Neither statement removes the independent
+base-case constant `B`.  All comparisons are exact cross multiplications.
+
+## Supplied conditional additive ledger
+
+The user supplied a report, but not its named commit/bundle, claiming the
+conditional macro constant
+
+```text
+A = 2053 * 2^4096 < 2^4108.
+```
+
+Its arithmetic and the tighter `3457 A` induction closure are independently
+checked by `tools/verify_external_explicit_a.py`.  The underlying `PNM-TM-v1`
+primitive caps, source refinement, and 16 open blockers cannot be checked
+without the absent source.  See
+[`EXTERNAL_EXPLICIT_A_AUDIT.md`](EXTERNAL_EXPLICIT_A_AUDIT.md).
 
 ## Optimized profile
 
 Section 5.4 lists seven changes leading to `K=8+epsilon` and `d>=9`.  Those changes
 are currently treated as research tasks, not as constants available for use.
+
+The finite `(5,7)->(8,16)`, `alpha=2` residual profile exercises the complete
+relaxed computation, but its dimension and child work do not contract.  It is
+therefore evidence for the composition edge, not an optimized recurrence
+constant.
