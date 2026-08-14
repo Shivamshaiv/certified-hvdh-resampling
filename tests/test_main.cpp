@@ -1,8 +1,11 @@
 #include "pnm/big_uint.hpp"
+#include "pnm/complex_convolution.hpp"
+#include "pnm/complex_dft.hpp"
 #include "pnm/fixed_complex.hpp"
 #include "pnm/fast_arithmetic.hpp"
 #include "pnm/multiplier.hpp"
 #include "pnm/paper_constants.hpp"
+#include "pnm/roots_of_unity.hpp"
 #include "pnm/signed_bigint.hpp"
 #include "pnm/synthetic_convolution.hpp"
 #include "pnm/synthetic_fft.hpp"
@@ -10,6 +13,7 @@
 #include "pnm/synthetic_tensor.hpp"
 
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -363,6 +367,241 @@ void test_fixed_complex_section_2_primitives() {
 
 
 
+long double fixed_coordinate_to_long_double(
+    const pnm::SignedBigInt& value,
+    std::size_t precision);
+
+std::vector<std::size_t> decode_tensor_index(
+    std::size_t flat,
+    const std::vector<std::size_t>& shape) {
+    std::vector<std::size_t> coordinates(shape.size());
+    for (std::size_t axis = shape.size(); axis-- > 0U;) {
+        coordinates[axis] = flat % shape[axis];
+        flat /= shape[axis];
+    }
+    return coordinates;
+}
+
+std::size_t encode_tensor_index(
+    const std::vector<std::size_t>& coordinates,
+    const std::vector<std::size_t>& shape) {
+    std::size_t flat = 0U;
+    for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
+        flat = flat * shape[axis] + coordinates[axis];
+    }
+    return flat;
+}
+
+void check_complex_convolution_against_direct(
+    const pnm::ComplexTensor& lhs,
+    const pnm::ComplexTensor& rhs,
+    const pnm::ComplexTensor& actual,
+    const pnm::ComplexConvolutionTrace& trace) {
+    const auto& shape = lhs.shape();
+    const long double scale = std::ldexp(
+        1.0L, static_cast<int>(lhs.precision()));
+    const long double error_limit =
+        std::stold(trace.output_error.units.to_decimal()) / scale;
+    for (std::size_t output_flat = 0U; output_flat < lhs.size(); ++output_flat) {
+        const auto output_coordinates = decode_tensor_index(output_flat, shape);
+        long double expected_real = 0.0L;
+        long double expected_imag = 0.0L;
+        for (std::size_t left_flat = 0U; left_flat < lhs.size(); ++left_flat) {
+            const auto left_coordinates = decode_tensor_index(left_flat, shape);
+            std::vector<std::size_t> right_coordinates(shape.size());
+            for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
+                right_coordinates[axis] =
+                    (output_coordinates[axis] + shape[axis] - left_coordinates[axis]) %
+                    shape[axis];
+            }
+            const std::size_t right_flat =
+                encode_tensor_index(right_coordinates, shape);
+            const long double ar = fixed_coordinate_to_long_double(
+                lhs.value(left_flat).real_scaled(), lhs.precision());
+            const long double ai = fixed_coordinate_to_long_double(
+                lhs.value(left_flat).imag_scaled(), lhs.precision());
+            const long double br = fixed_coordinate_to_long_double(
+                rhs.value(right_flat).real_scaled(), rhs.precision());
+            const long double bi = fixed_coordinate_to_long_double(
+                rhs.value(right_flat).imag_scaled(), rhs.precision());
+            expected_real += ar * br - ai * bi;
+            expected_imag += ar * bi + ai * br;
+        }
+        expected_real /= static_cast<long double>(lhs.size());
+        expected_imag /= static_cast<long double>(lhs.size());
+        const long double actual_real = fixed_coordinate_to_long_double(
+            actual.value(output_flat).real_scaled(), actual.precision());
+        const long double actual_imag = fixed_coordinate_to_long_double(
+            actual.value(output_flat).imag_scaled(), actual.precision());
+        const long double error = std::hypotl(
+            actual_real - expected_real, actual_imag - expected_imag);
+        PNM_CHECK(error < error_limit);
+    }
+}
+
+void check_complex_dft_against_direct(
+    const pnm::ComplexTensor& input,
+    const pnm::ComplexTensor& actual,
+    bool inverse,
+    const pnm::ComplexDftTrace& trace) {
+    const auto& shape = input.shape();
+    const long double pi = std::acos(-1.0L);
+    const long double scale = std::ldexp(
+        1.0L, static_cast<int>(input.precision()));
+    const long double error_limit =
+        std::stold(trace.output_error.units.to_decimal()) / scale;
+    const long double sign = inverse ? 1.0L : -1.0L;
+    for (std::size_t output_flat = 0U; output_flat < input.size(); ++output_flat) {
+        const auto output_coordinates = decode_tensor_index(output_flat, shape);
+        std::complex<long double> expected(0.0L, 0.0L);
+        for (std::size_t input_flat = 0U; input_flat < input.size(); ++input_flat) {
+            const auto input_coordinates = decode_tensor_index(input_flat, shape);
+            long double phase_fraction = 0.0L;
+            for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
+                phase_fraction +=
+                    static_cast<long double>(output_coordinates[axis]) *
+                    static_cast<long double>(input_coordinates[axis]) /
+                    static_cast<long double>(shape[axis]);
+            }
+            const long double angle = sign * 2.0L * pi * phase_fraction;
+            const std::complex<long double> root(
+                std::cos(angle), std::sin(angle));
+            const std::complex<long double> value(
+                fixed_coordinate_to_long_double(
+                    input.value(input_flat).real_scaled(), input.precision()),
+                fixed_coordinate_to_long_double(
+                    input.value(input_flat).imag_scaled(), input.precision()));
+            expected += root * value;
+        }
+        expected /= static_cast<long double>(input.size());
+        const std::complex<long double> observed(
+            fixed_coordinate_to_long_double(
+                actual.value(output_flat).real_scaled(), actual.precision()),
+            fixed_coordinate_to_long_double(
+                actual.value(output_flat).imag_scaled(), actual.precision()));
+        PNM_CHECK(std::abs(observed - expected) < error_limit);
+    }
+}
+
+void test_complex_dft_theorem_3_1() {
+    pnm::SchoolbookBackend backend;
+    constexpr std::size_t precision = 28U;
+    std::mt19937_64 rng(0x5448454f52454d31ULL);
+    std::uniform_int_distribution<std::int64_t> distribution(-1'500'000, 1'500'000);
+
+    for (const std::vector<std::size_t>& shape :
+         {std::vector<std::size_t>{2U, 4U},
+          std::vector<std::size_t>{2U, 2U, 4U}}) {
+        std::size_t total = 1U;
+        for (const std::size_t extent : shape) {
+            total *= extent;
+        }
+        for (const bool inverse : {false, true}) {
+            for (int iteration = 0; iteration < 6; ++iteration) {
+                std::vector<pnm::FixedComplex> values;
+                values.reserve(total);
+                for (std::size_t index = 0U; index < total; ++index) {
+                    values.emplace_back(
+                        precision,
+                        pnm::SignedBigInt(distribution(rng)),
+                        pnm::SignedBigInt(distribution(rng)));
+                    PNM_CHECK(values.back().is_in_closed_unit_disk(backend));
+                }
+                const pnm::ComplexTensor input(shape, std::move(values));
+                pnm::CostCounters counters;
+                pnm::ComplexDftTrace trace;
+                const auto actual = pnm::complex_dft_normalized(
+                    input, backend, inverse, &counters, &trace);
+                check_complex_dft_against_direct(input, actual, inverse, trace);
+
+                PNM_CHECK(trace.total_points == total);
+                PNM_CHECK(trace.ring_dimension == shape.back());
+                PNM_CHECK(trace.precision == precision);
+                PNM_CHECK(trace.inverse == inverse);
+                PNM_CHECK(trace.chirp_entries == total);
+                PNM_CHECK(trace.pre_multiplications == total);
+                PNM_CHECK(trace.post_multiplications == total);
+                PNM_CHECK(trace.chirp_modular_steps > 0U);
+                PNM_CHECK(trace.intermediate_bound_holds);
+                PNM_CHECK(trace.theorem_error_bound_holds);
+                PNM_CHECK(trace.recursive_product_budget ==
+                          4U * total / shape.back());
+                PNM_CHECK(trace.recursive_products <=
+                          trace.recursive_product_budget);
+                PNM_CHECK(trace.recursive_budget_holds);
+                PNM_CHECK(trace.maximum_recursive_operand_bits <=
+                          3U * shape.back() * precision);
+                PNM_CHECK(trace.recursive_operand_bound_holds);
+                PNM_CHECK(counters.multiplication_calls > 0U);
+                for (const auto& value : actual.values()) {
+                    PNM_CHECK(value.is_in_closed_unit_disk(backend));
+                }
+            }
+        }
+    }
+}
+
+void test_complex_convolution_proposition_3_5() {
+    pnm::SchoolbookBackend backend;
+    constexpr std::size_t precision = 28U;
+    std::mt19937_64 rng(0x50524f50335f3543ULL);
+    std::uniform_int_distribution<std::int64_t> distribution(-2'000'000, 2'000'000);
+
+    for (const std::vector<std::size_t>& shape :
+         {std::vector<std::size_t>{2U, 4U},
+          std::vector<std::size_t>{2U, 2U, 4U}}) {
+        std::size_t total = 1U;
+        for (const std::size_t extent : shape) {
+            total *= extent;
+        }
+        for (int iteration = 0; iteration < 12; ++iteration) {
+            std::vector<pnm::FixedComplex> left;
+            std::vector<pnm::FixedComplex> right;
+            left.reserve(total);
+            right.reserve(total);
+            for (std::size_t index = 0U; index < total; ++index) {
+                left.emplace_back(
+                    precision,
+                    pnm::SignedBigInt(distribution(rng)),
+                    pnm::SignedBigInt(distribution(rng)));
+                right.emplace_back(
+                    precision,
+                    pnm::SignedBigInt(distribution(rng)),
+                    pnm::SignedBigInt(distribution(rng)));
+                PNM_CHECK(left.back().is_in_closed_unit_disk(backend));
+                PNM_CHECK(right.back().is_in_closed_unit_disk(backend));
+            }
+            const pnm::ComplexTensor lhs(shape, std::move(left));
+            const pnm::ComplexTensor rhs(shape, std::move(right));
+            pnm::CostCounters counters;
+            pnm::ComplexConvolutionTrace trace;
+            const auto actual = pnm::complex_tensor_convolution_normalized(
+                lhs, rhs, backend, &counters, &trace);
+            check_complex_convolution_against_direct(lhs, rhs, actual, trace);
+
+            const std::size_t r = shape.back();
+            PNM_CHECK(trace.total_points == total);
+            PNM_CHECK(trace.ring_dimension == r);
+            PNM_CHECK(trace.prefix_points == total / r);
+            PNM_CHECK(trace.root_multiplications == 2U * total);
+            PNM_CHECK(trace.inverse_root_multiplications == total);
+            PNM_CHECK(trace.recursive_product_budget == 4U * total / r);
+            PNM_CHECK(trace.recursive_products <= trace.recursive_product_budget);
+            PNM_CHECK(trace.recursive_budget_holds);
+            PNM_CHECK(trace.maximum_recursive_operand_bits <=
+                      3U * r * precision);
+            PNM_CHECK(trace.recursive_operand_bound_holds);
+            PNM_CHECK(trace.output_bound_implies_paper_bound);
+            PNM_CHECK(trace.roots.guard_bound_holds);
+            PNM_CHECK(trace.roots.all_outputs_in_unit_disk);
+            for (const auto& value : actual.values()) {
+                PNM_CHECK(value.is_in_closed_unit_disk(backend));
+            }
+            PNM_CHECK(counters.multiplication_calls > 0U);
+        }
+    }
+}
+
 pnm::SyntheticRingElement naive_synthetic_product(
     const pnm::SyntheticRingElement& lhs,
     const pnm::SyntheticRingElement& rhs) {
@@ -409,6 +648,49 @@ pnm::SyntheticRingElement make_synthetic_element(
             precision, pnm::SignedBigInt(real), pnm::SignedBigInt(imag));
     }
     return pnm::SyntheticRingElement(precision, std::move(coefficients));
+}
+
+long double fixed_coordinate_to_long_double(const pnm::SignedBigInt& value,
+                                            std::size_t precision) {
+    return std::stold(value.to_decimal()) / std::ldexp(1.0L, static_cast<int>(precision));
+}
+
+void test_power_of_two_root_tables() {
+    pnm::SchoolbookBackend backend;
+    constexpr std::size_t precision = 44U;
+    const long double pi = std::acos(-1.0L);
+    for (std::size_t order : {4U, 8U, 16U, 32U, 64U}) {
+        pnm::RootTableTrace trace;
+        const auto roots = pnm::power_of_two_root_table(
+            order, precision, backend, nullptr, &trace);
+        PNM_CHECK(roots.size() == order);
+        PNM_CHECK(trace.order == order);
+        PNM_CHECK(trace.precision == precision);
+        PNM_CHECK(trace.work_precision > precision);
+        PNM_CHECK(trace.guard_bound_holds);
+        PNM_CHECK(trace.all_outputs_in_unit_disk);
+        PNM_CHECK_EQ(trace.output_error.units, pnm::BigUInt(2U));
+        PNM_CHECK(trace.output_error.strict);
+
+        const long double tolerance = 2.0L * std::ldexp(1.0L, -static_cast<int>(precision));
+        for (std::size_t exponent = 0U; exponent < order; ++exponent) {
+            const long double angle =
+                2.0L * pi * static_cast<long double>(exponent) /
+                static_cast<long double>(order);
+            const long double actual_real = fixed_coordinate_to_long_double(
+                roots[exponent].real_scaled(), precision);
+            const long double actual_imag = fixed_coordinate_to_long_double(
+                roots[exponent].imag_scaled(), precision);
+            const long double error = std::hypotl(
+                actual_real - std::cos(angle), actual_imag - std::sin(angle));
+            PNM_CHECK(error < tolerance);
+            PNM_CHECK(roots[exponent].is_in_closed_unit_disk(backend));
+        }
+
+        PNM_CHECK_EQ(roots.front().real_scaled(),
+                     pnm::SignedBigInt(1, pnm::BigUInt::power_of_two(precision)));
+        PNM_CHECK(roots.front().imag_scaled().is_zero());
+    }
 }
 
 void test_synthetic_ring_kronecker() {
@@ -1127,6 +1409,9 @@ int main() {
         {"Newton square root", test_newton_square_root},
         {"signed bigint", test_signed_bigint},
         {"fixed-complex Section 2 primitives", test_fixed_complex_section_2_primitives},
+        {"certified power-of-two roots", test_power_of_two_root_tables},
+        {"complex convolution Proposition 3.5", test_complex_convolution_proposition_3_5},
+        {"complex DFT Theorem 3.1", test_complex_dft_theorem_3_1},
         {"synthetic-ring Kronecker multiplication", test_synthetic_ring_kronecker},
         {"synthetic FFT Lemma 3.2", test_synthetic_fft_lemma_3_2},
         {"synthetic FFT invalid shapes", test_synthetic_fft_rejects_invalid_shapes},

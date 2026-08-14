@@ -2,12 +2,12 @@
 
 ## Claim level
 
-**M0 foundation complete; M1 Section 3 path in progress.**  The repository does
-not yet contain a complete Harvey--van der Hoeven multiplier, and no benchmark
-result from the current schoolbook CLI is evidence for an `O(n log n)`
-implementation.  Lemma 3.2 and the functional maps of Propositions 3.3--3.4 are
-now executable, while their remaining multitape/layout and fast-scaling
-obligations stay open.
+**Sections 2--3 executable; Section 4 is next.**  The repository does not yet
+contain the complete Harvey--van der Hoeven multiplier, and no benchmark result
+from the current schoolbook CLI is evidence for an `O(n log n)` implementation.
+The scaling, synthetic-transform, complex-convolution, and all-at-once Bluestein
+paths through Theorem 3.1 are now executable with integer error and recursive-call
+certificates.
 
 ## Completed or substantially implemented
 
@@ -26,13 +26,7 @@ obligations stay open.
 
 ## Major blockers
 
-- Multiplication-time integer division and square root for Lemma 2.2.
 - Certified complex exponential kernels from Lemmas 2.12--2.14.
-- A sequential fast-transposition implementation/refinement for Proposition 3.3;
-  the current indexed gather/scatter is correct but only RAM-level audited.
-- Proposition 3.5's transfer from synthetic-ring convolution to complex
-  convolution, including certified chirp factors.
-- Bluestein reduction and convolution error propagation for Theorem 3.1.
 - Gaussian resampling maps and stable inverse from Section 4.
 - Explicit prime-selection implementation and finite thresholds for Lemma 5.1.
 - End-to-end Section 5 parameter selection, convolution, reconstruction, and

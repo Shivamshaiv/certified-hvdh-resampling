@@ -6,12 +6,16 @@ option(PNM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanit
 
 add_library(pnm
     src/big_uint.cpp
+    src/complex_convolution.cpp
+    src/complex_dft.cpp
+    src/complex_tensor.cpp
     src/cost_model.cpp
     src/error_bound.cpp
     src/fast_arithmetic.cpp
     src/fixed_complex.cpp
     src/multiplier.cpp
     src/paper_constants.cpp
+    src/roots_of_unity.cpp
     src/signed_bigint.cpp
     src/synthetic_ring.cpp
     src/synthetic_fft.cpp

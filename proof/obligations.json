@@ -79,11 +79,15 @@
       "id": "S2-EXP",
       "title": "Certified complex and real exponentials",
       "paper": "Lemmas 2.12--2.14",
-      "code": [],
-      "correctness": "pending",
-      "complexity": "pending",
+      "code": [
+        "include/pnm/roots_of_unity.hpp",
+        "src/roots_of_unity.cpp",
+        "docs/obligations/LEMMA_2_12.md"
+      ],
+      "correctness": "partial",
+      "complexity": "partial",
       "blocker": true,
-      "note": "Needed for chirps and Gaussian weights."
+      "note": "Lemma 2.12 for the power-of-two roots needed in Section 3 is executable with nested-radical interval and guard-bit certificates. Real exponentials from Lemmas 2.13--2.14, needed for Gaussian weights, remain."
     },
     {
       "id": "S3-L32",
@@ -131,21 +135,31 @@
       "id": "S3-P35",
       "title": "Transfer synthetic-ring convolution to complex convolution",
       "paper": "Proposition 3.5",
-      "code": [],
-      "correctness": "pending",
-      "complexity": "pending",
+      "code": [
+        "include/pnm/complex_tensor.hpp",
+        "src/complex_tensor.cpp",
+        "include/pnm/complex_convolution.hpp",
+        "src/complex_convolution.cpp",
+        "docs/obligations/PROPOSITION_3_5.md"
+      ],
+      "correctness": "implemented",
+      "complexity": "implemented",
       "blocker": true,
-      "note": "Requires the C-to-R isomorphism, certified powers of exp(pi i/r), and charged pre/post twisting."
+      "note": "The x_d -> exp(pi i/r)y twist, inverse twist, error +12, 4T/r recursive slot budget, and 3rp operand cap are all executable and tested against a direct oracle."
     },
     {
       "id": "S3-BLUE",
       "title": "Bluestein multidimensional DFT reduction",
       "paper": "Theorem 3.1",
-      "code": [],
-      "correctness": "pending",
-      "complexity": "pending",
+      "code": [
+        "include/pnm/complex_dft.hpp",
+        "src/complex_dft.cpp",
+        "docs/obligations/THEOREM_3_1.md"
+      ],
+      "correctness": "implemented",
+      "complexity": "implemented",
       "blocker": true,
-      "note": "Target error < 8 T log2 T and cost < (4T/r)M(3rp)+..."
+      "note": "All-at-once multidimensional Bluestein, both signs, overflow-free chirp indexing, <8T log2 T error, and inherited recursive-product certificate are executable."
     },
     {
       "id": "S4-GAUSS",
